@@ -26,6 +26,17 @@ def _load_animal(db: Session, animal_id: int) -> Animal | None:
 @router.post("", response_model=AnimalResponse)
 def create_animal(animal: AnimalCreate, db: Session = Depends(get_db), current_admin = Depends(get_current_user)):
     animal_data, care_data = split_care_profile(animal.model_dump())
+    bool_care = {
+        "is_escapist", "has_attachment_issues", "needs_medication", "needs_diapers",
+        "needs_isolation", "needs_muzzle", "has_special_diet", "aversive_to_people",
+        "aversive_to_dogs", "has_bitten_people", "has_bitten_dogs", "bites_often",
+        "lives_with_dogs", "plays_with_dogs", "destroys_things", "likes_water",
+        "likes_pool", "intake_dewormed_internal", "intake_dewormed_external",
+        "walks_outside_neighborhood",
+    }
+    for key in bool_care:
+        if care_data.get(key) is None:
+            care_data[key] = False
     db_animal = Animal(**animal_data)
     db.add(db_animal)
     db.flush()
@@ -130,8 +141,20 @@ def update_animal(animal_id: int, animal_update: AnimalUpdate, db: Session = Dep
             profile = AnimalCareProfile(animal_id=db_animal.id)
             db.add(profile)
             db.flush()
+        # Booleanos NOT NULL: nunca persistir None
+        bool_care = {
+            "is_escapist", "has_attachment_issues", "needs_medication", "needs_diapers",
+            "needs_isolation", "needs_muzzle", "has_special_diet", "aversive_to_people",
+            "aversive_to_dogs", "has_bitten_people", "has_bitten_dogs", "bites_often",
+            "lives_with_dogs", "plays_with_dogs", "destroys_things", "likes_water",
+            "likes_pool", "intake_dewormed_internal", "intake_dewormed_external",
+            "walks_outside_neighborhood",
+        }
         for key, value in care_data.items():
+            if key in bool_care and value is None:
+                value = False
             setattr(profile, key, value)
+        db.add(profile)
     if new_weight is not ... and new_weight is not None:
         from src.services.weight_helpers import record_weight
         record_weight(db, db_animal.id, new_weight, source="ficha")

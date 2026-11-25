@@ -51,7 +51,10 @@ export default function MedicacionTab({ animalId }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!newMed.medication_name || !newMed.dosage || !newMed.frequency) return;
+    if (!newMed.medication_name || !newMed.dosage || !newMed.frequency) {
+      alert('Completá nombre, dosis y frecuencia de la medicación.');
+      return;
+    }
 
     const payload = {
       ...newMed,
@@ -83,9 +86,13 @@ export default function MedicacionTab({ animalId }) {
         fetchMedications();
         setIsEditing(null);
         setNewMed(emptyMed);
+      } else {
+        const errText = await res.text();
+        alert(`No se pudo guardar la medicación: ${errText || res.status}`);
       }
     } catch (err) {
       console.error(err);
+      alert('Error de conexión al guardar la medicación.');
     }
   };
 
