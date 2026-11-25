@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Pencil, Trash2, Plus, X, Save, Syringe, FileText, UserCircle, BookHeart, RotateCcw, StickyNote } from 'lucide-react';
 import DesparasitacionesTab from './DesparasitacionesTab';
@@ -157,12 +157,24 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   
   const [formData, setFormData] = useState(() => emptyForm(daycareOnly));
   const [saving, setSaving] = useState(false);
+  const formDirtyRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const fetchAbortRef = useRef(null);
 
   const token = getToken();
 
   const authHeaders = () => ({
     Authorization: `Bearer ${getToken()}`,
   });
+
+  /** setFormData desde inputs del usuario: marca la ficha como editada (evita que el GET la pise). */
+  const setFormField = (patch) => {
+    formDirtyRef.current = true;
+    setFormData((prev) => ({
+      ...prev,
+      ...(typeof patch === 'function' ? patch(prev) : patch),
+    }));
+  };
 
   const sectionTitle = title || (daycareOnly ? 'Mascotas' : 'Guardería');
   // is_daycare=true → vet/baño (externas); is_daycare=false → estadía/reserva (internas)
@@ -246,22 +258,108 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
     }
   };
 
+  const animalToForm = (mascota) => ({
+    name: mascota.name,
+    species_id: mascota.species_id,
+    breed_id: mascota.breed_id || '',
+    sex: mascota.sex || '',
+    is_castrated: mascota.is_castrated || false,
+    weight_kg: mascota.weight_kg ?? '',
+    is_active: mascota.is_active,
+    is_daycare: mascota.is_daycare ?? daycareOnly,
+    coat_color: mascota.coat_color || '',
+    is_rescue: Boolean(mascota.is_rescue),
+    age_years: mascota.age_years ?? '',
+    age_estimate_min: mascota.age_estimate_min ?? '',
+    age_estimate_max: mascota.age_estimate_max ?? '',
+    is_simil_breed: Boolean(mascota.is_simil_breed),
+    is_blind: Boolean(mascota.is_blind),
+    is_deaf: Boolean(mascota.is_deaf),
+    no_smell: Boolean(mascota.no_smell),
+    has_neurological: Boolean(mascota.has_neurological),
+    has_involuntary_movements: Boolean(mascota.has_involuntary_movements),
+    is_escapist: Boolean(mascota.is_escapist),
+    has_attachment_issues: Boolean(mascota.has_attachment_issues),
+    dog_sociability: mascota.dog_sociability || '',
+    needs_medication: Boolean(mascota.needs_medication),
+    needs_diapers: Boolean(mascota.needs_diapers),
+    needs_isolation: Boolean(mascota.needs_isolation),
+    needs_muzzle: Boolean(mascota.needs_muzzle),
+    has_special_diet: Boolean(mascota.has_special_diet),
+    care_notes: mascota.care_notes || '',
+    housing_type: mascota.housing_type || '',
+    aversive_to_people: Boolean(mascota.aversive_to_people),
+    aversive_to_dogs: Boolean(mascota.aversive_to_dogs),
+    has_bitten_people: Boolean(mascota.has_bitten_people),
+    has_bitten_dogs: Boolean(mascota.has_bitten_dogs),
+    bites_often: Boolean(mascota.bites_often),
+    lives_with_dogs: Boolean(mascota.lives_with_dogs),
+    lives_with_dogs_count: mascota.lives_with_dogs_count ?? '',
+    plays_with_dogs: Boolean(mascota.plays_with_dogs),
+    familiar_with_animals: parseFamiliarList(mascota.familiar_with_animals),
+    fears: mascota.fears || '',
+    destroys_things: Boolean(mascota.destroys_things),
+    destroys_what: mascota.destroys_what || '',
+    likes_water: Boolean(mascota.likes_water),
+    likes_pool: Boolean(mascota.likes_pool),
+    food_brand: mascota.food_brand || '',
+    food_amount: mascota.food_amount || '',
+    food_times_per_day: mascota.food_times_per_day || '',
+    special_diet_details: mascota.special_diet_details || '',
+    intake_vaccines: mascota.intake_vaccines || '',
+    intake_dewormed_internal: Boolean(mascota.intake_dewormed_internal),
+    intake_dewormed_external: Boolean(mascota.intake_dewormed_external),
+    intake_medication: mascota.intake_medication || '',
+    allergies: mascota.allergies || '',
+    health_issues: mascota.health_issues || '',
+    walks_outside_neighborhood: Boolean(mascota.walks_outside_neighborhood),
+    contact_name: mascota.contact_name || '',
+    contact_phone: mascota.contact_phone || '',
+    contact_email: mascota.contact_email || '',
+    contact_notes: mascota.contact_notes || '',
+    residence: mascota.residence || '',
+  });
+
+  const loadAnimalIntoForm = (mascota, { markClean = true } = {}) => {
+    setEditingId(mascota.id);
+    if (markClean) formDirtyRef.current = false;
+    setFormData(animalToForm(mascota));
+  };
+
+  const refreshAnimalIntoForm = async (animalId, loadSeq) => {
+    if (fetchAbortRef.current) {
+      try { fetchAbortRef.current.abort(); } catch (_) { /* ignore */ }
+    }
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+    try {
+      const res = await fetch(apiUrl(`/animals/${animalId}`), {
+        headers: authHeaders(),
+        signal: controller.signal,
+      });
+      if (!res.ok) return;
+      const fresh = await res.json();
+      // No pisar si ya cambiaron de mascota o si el usuario empezó a editar
+      if (loadSeqRef.current !== loadSeq) return;
+      if (formDirtyRef.current) return;
+      loadAnimalIntoForm(fresh, { markClean: true });
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      console.error(err);
+    }
+  };
+
   const openModal = async (mascota = null) => {
     if (mascota) {
-      // Mostrar datos del listado al instante; luego refrescar ficha completa del servidor
-      loadAnimalIntoForm(mascota);
+      const loadSeq = ++loadSeqRef.current;
+      // Mostrar datos del listado al instante; refrescar solo si el usuario aún no editó
+      loadAnimalIntoForm(mascota, { markClean: true });
       setModalTab('basic');
       setIsModalOpen(true);
-      try {
-        const res = await fetch(apiUrl(`/animals/${mascota.id}`), { headers: authHeaders() });
-        if (res.ok) {
-          const fresh = await res.json();
-          loadAnimalIntoForm(fresh);
-        }
-      } catch (err) {
-        console.error(err);
-      }
+      await refreshAnimalIntoForm(mascota.id, loadSeq);
     } else {
+      loadSeqRef.current += 1;
+      formDirtyRef.current = false;
       setEditingId(null);
       setFormData(emptyForm(daycareOnly, speciesList.length > 0 ? speciesList[0].id : ''));
       setModalTab('basic');
@@ -269,82 +367,13 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
     }
   };
 
-  const loadAnimalIntoForm = (mascota) => {
-    setEditingId(mascota.id);
-    setFormData({
-      name: mascota.name,
-      species_id: mascota.species_id,
-      breed_id: mascota.breed_id || '',
-      sex: mascota.sex || '',
-      is_castrated: mascota.is_castrated || false,
-      weight_kg: mascota.weight_kg ?? '',
-      is_active: mascota.is_active,
-      is_daycare: mascota.is_daycare ?? daycareOnly,
-      coat_color: mascota.coat_color || '',
-      is_rescue: Boolean(mascota.is_rescue),
-      age_years: mascota.age_years ?? '',
-      age_estimate_min: mascota.age_estimate_min ?? '',
-      age_estimate_max: mascota.age_estimate_max ?? '',
-      is_simil_breed: Boolean(mascota.is_simil_breed),
-      is_blind: Boolean(mascota.is_blind),
-      is_deaf: Boolean(mascota.is_deaf),
-      no_smell: Boolean(mascota.no_smell),
-      has_neurological: Boolean(mascota.has_neurological),
-      has_involuntary_movements: Boolean(mascota.has_involuntary_movements),
-      is_escapist: Boolean(mascota.is_escapist),
-      has_attachment_issues: Boolean(mascota.has_attachment_issues),
-      dog_sociability: mascota.dog_sociability || '',
-      needs_medication: Boolean(mascota.needs_medication),
-      needs_diapers: Boolean(mascota.needs_diapers),
-      needs_isolation: Boolean(mascota.needs_isolation),
-      needs_muzzle: Boolean(mascota.needs_muzzle),
-      has_special_diet: Boolean(mascota.has_special_diet),
-      care_notes: mascota.care_notes || '',
-      housing_type: mascota.housing_type || '',
-      aversive_to_people: Boolean(mascota.aversive_to_people),
-      aversive_to_dogs: Boolean(mascota.aversive_to_dogs),
-      has_bitten_people: Boolean(mascota.has_bitten_people),
-      has_bitten_dogs: Boolean(mascota.has_bitten_dogs),
-      bites_often: Boolean(mascota.bites_often),
-      lives_with_dogs: Boolean(mascota.lives_with_dogs),
-      lives_with_dogs_count: mascota.lives_with_dogs_count ?? '',
-      plays_with_dogs: Boolean(mascota.plays_with_dogs),
-      familiar_with_animals: parseFamiliarList(mascota.familiar_with_animals),
-      fears: mascota.fears || '',
-      destroys_things: Boolean(mascota.destroys_things),
-      destroys_what: mascota.destroys_what || '',
-      likes_water: Boolean(mascota.likes_water),
-      likes_pool: Boolean(mascota.likes_pool),
-      food_brand: mascota.food_brand || '',
-      food_amount: mascota.food_amount || '',
-      food_times_per_day: mascota.food_times_per_day || '',
-      special_diet_details: mascota.special_diet_details || '',
-      intake_vaccines: mascota.intake_vaccines || '',
-      intake_dewormed_internal: Boolean(mascota.intake_dewormed_internal),
-      intake_dewormed_external: Boolean(mascota.intake_dewormed_external),
-      intake_medication: mascota.intake_medication || '',
-      allergies: mascota.allergies || '',
-      health_issues: mascota.health_issues || '',
-      walks_outside_neighborhood: Boolean(mascota.walks_outside_neighborhood),
-      contact_name: mascota.contact_name || '',
-      contact_phone: mascota.contact_phone || '',
-      contact_email: mascota.contact_email || '',
-      contact_notes: mascota.contact_notes || '',
-      residence: mascota.residence || ''
-    });
-  };
-
   const switchAnimalInModal = async (mascota) => {
     if (mascota.id === editingId) return;
     if (!window.confirm(`¿Cambiar a ${mascota.name}? Se perderán cambios no guardados.`)) return;
-    loadAnimalIntoForm(mascota);
+    const loadSeq = ++loadSeqRef.current;
+    loadAnimalIntoForm(mascota, { markClean: true });
     setModalTab('basic');
-    try {
-      const res = await fetch(apiUrl(`/animals/${mascota.id}`), { headers: authHeaders() });
-      if (res.ok) loadAnimalIntoForm(await res.json());
-    } catch (err) {
-      console.error(err);
-    }
+    await refreshAnimalIntoForm(mascota.id, loadSeq);
   };
 
   useEffect(() => {
@@ -355,8 +384,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   }, [isModalOpen]);
 
   const handleRescueToggle = (checked) => {
-    setFormData((prev) => ({
-      ...prev,
+    setFormField((prev) => ({
       is_rescue: checked,
       is_simil_breed: checked ? true : prev.is_simil_breed,
       age_years: checked ? '' : prev.age_years,
@@ -375,8 +403,13 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
     const method = editingId ? 'PUT' : 'POST';
 
     const payload = { ...formData };
-    // Mantener el tipo de sección (Mascotas vs Guardería)
-    payload.is_daycare = Boolean(daycareOnly);
+    // Alta: tipo según pestaña. Edición: conservar el is_daycare real de la mascota
+    // (forzarlo movía a Mimo/u otras de Guardería ↔ Mascotas y parecía que "no guardaba").
+    if (!editingId) {
+      payload.is_daycare = Boolean(daycareOnly);
+    } else {
+      payload.is_daycare = Boolean(formData.is_daycare ?? daycareOnly);
+    }
     if (payload.breed_id === '') payload.breed_id = null;
     if (payload.coat_color === '') payload.coat_color = null;
     if (payload.dog_sociability === '') payload.dog_sociability = null;
@@ -436,6 +469,21 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
       });
 
       if (res.ok) {
+        const saved = await res.json().catch(() => null);
+        formDirtyRef.current = false;
+        if (saved?.id) {
+          setMascotas((prev) => {
+            const others = prev.filter((m) => m.id !== saved.id);
+            // Si cambió de sección, no la dejes en este listado
+            if (Boolean(saved.is_daycare) !== Boolean(daycareOnly)) {
+              return others;
+            }
+            return [...others, saved].sort((a, b) => {
+              if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
+              return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+            });
+          });
+        }
         setIsModalOpen(false);
         await fetchMascotas();
       } else {
@@ -507,6 +555,14 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
 
   const speciesPeers = selectedSpeciesId
     ? mascotas.filter((m) => m.species_id === selectedSpeciesId)
+    : [];
+
+  const sameNamePets = editingId && formData.name
+    ? mascotas.filter(
+        (m) =>
+          m.id !== editingId &&
+          String(m.name || '').trim().toLowerCase() === String(formData.name || '').trim().toLowerCase()
+      )
     : [];
 
   return (
@@ -810,6 +866,13 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                 </button>
               </div>
 
+              {editingId && sameNamePets.length > 0 && (
+                <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-amber-950 text-sm shrink-0">
+                  Hay {sameNamePets.length + 1} mascotas llamadas “{formData.name}”. Estás editando el ID {editingId}.
+                  Revisá que sea la correcta antes de guardar.
+                </div>
+              )}
+
               {editingId && daycareOnly && speciesPeers.length > 1 && (
                 <div className="px-4 py-3 border-b border-gray-100 bg-white overflow-x-auto scroll-touch shrink-0">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-2 px-1">
@@ -826,6 +889,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         }`}
                       >
                         <span className="text-sm font-bold text-gray-900 whitespace-nowrap">{m.name}</span>
+                        <span className="text-[10px] text-gray-400 ml-1">#{m.id}</span>
                       </button>
                     ))}
                   </div>
@@ -870,7 +934,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                       type="text"
                       required
                       value={formData.name}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value}))}
+                      onChange={(e) => setFormField({ name: e.target.value})}
                       className="pet-input text-base"
                       placeholder="Nombre de la mascota"
                     />
@@ -881,7 +945,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     <select
                       required
                       value={formData.species_id}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, species_id: parseInt(e.target.value), breed_id: ''}))}
+                      onChange={(e) => setFormField({ species_id: parseInt(e.target.value), breed_id: ''})}
                       className="pet-select text-base"
                     >
                       <option value="">Seleccione una especie</option>
@@ -911,7 +975,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     </label>
                     <select
                       value={formData.breed_id}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, breed_id: e.target.value ? parseInt(e.target.value) : null}))}
+                      onChange={(e) => setFormField({ breed_id: e.target.value ? parseInt(e.target.value) : null})}
                       className="pet-select text-base"
                     >
                       <option value="">Desconocida / Sin raza</option>
@@ -925,7 +989,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                       <input
                         type="checkbox"
                         checked={formData.is_simil_breed}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, is_simil_breed: e.target.checked }))}
+                        onChange={(e) => setFormField({ is_simil_breed: e.target.checked })}
                         className="w-4 h-4 text-indigo-600 rounded border-gray-300"
                       />
                       Marcar como SÍMIL (tamaño / carácter aproximado)
@@ -937,7 +1001,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     <input
                       type="text"
                       value={formData.coat_color}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, coat_color: e.target.value }))}
+                      onChange={(e) => setFormField({ coat_color: e.target.value })}
                       className="pet-input text-base"
                       placeholder="Ej. negro y blanco, atigrado…"
                     />
@@ -953,7 +1017,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                           step="0.5"
                           inputMode="decimal"
                           value={formData.age_estimate_min}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, age_estimate_min: e.target.value }))}
+                          onChange={(e) => setFormField({ age_estimate_min: e.target.value })}
                           className="pet-input text-base"
                           placeholder="Desde"
                         />
@@ -964,7 +1028,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                           step="0.5"
                           inputMode="decimal"
                           value={formData.age_estimate_max}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, age_estimate_max: e.target.value }))}
+                          onChange={(e) => setFormField({ age_estimate_max: e.target.value })}
                           className="pet-input text-base"
                           placeholder="Hasta"
                         />
@@ -979,7 +1043,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         step="0.5"
                         inputMode="decimal"
                         value={formData.age_years}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, age_years: e.target.value }))}
+                        onChange={(e) => setFormField({ age_years: e.target.value })}
                         className="pet-input text-base"
                         placeholder="Ej. 3 o 1.5"
                       />
@@ -990,7 +1054,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     <label className="block text-sm font-bold text-gray-700 mb-1">Sexo</label>
                     <select
                       value={formData.sex}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, sex: e.target.value}))}
+                      onChange={(e) => setFormField({ sex: e.target.value})}
                       className="pet-select text-base"
                     >
                       <option value="">No definido</option>
@@ -1010,7 +1074,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                           <input
                             type="checkbox"
                             checked={Boolean(formData[t.key])}
-                            onChange={(e) => setFormData((prev) => ({ ...prev, [t.key]: e.target.checked }))}
+                            onChange={(e) => setFormField({ [t.key]: e.target.checked })}
                             className="w-4 h-4 text-indigo-600 rounded border-gray-300"
                           />
                           {t.label}
@@ -1034,7 +1098,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                             <input
                               type="checkbox"
                               checked={Boolean(formData[t.key])}
-                              onChange={(e) => setFormData((prev) => ({ ...prev, [t.key]: e.target.checked }))}
+                              onChange={(e) => setFormField({ [t.key]: e.target.checked })}
                               className="w-4 h-4 text-amber-600 rounded border-gray-300"
                             />
                             {t.label}
@@ -1048,7 +1112,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <label className="block text-sm font-bold text-amber-900 mb-1">Vive en</label>
                         <select
                           value={formData.housing_type}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, housing_type: e.target.value }))}
+                          onChange={(e) => setFormField({ housing_type: e.target.value })}
                           className="pet-select text-base bg-white"
                         >
                           {HOUSING_OPTIONS.map((opt) => (
@@ -1060,7 +1124,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <label className="block text-sm font-bold text-amber-900 mb-1">Cómo se lleva con otros perros</label>
                         <select
                           value={formData.dog_sociability}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, dog_sociability: e.target.value }))}
+                          onChange={(e) => setFormField({ dog_sociability: e.target.value })}
                           className="pet-select text-base bg-white"
                         >
                           {DOG_SOCIABILITY_OPTIONS.map((opt) => (
@@ -1075,7 +1139,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <input
                           type="checkbox"
                           checked={formData.lives_with_dogs}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, lives_with_dogs: e.target.checked }))}
+                          onChange={(e) => setFormField({ lives_with_dogs: e.target.checked })}
                           className="w-4 h-4 text-amber-600 rounded border-gray-300"
                         />
                         Convive con perros
@@ -1085,7 +1149,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         min="0"
                         placeholder="¿Cuántos?"
                         value={formData.lives_with_dogs_count}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, lives_with_dogs_count: e.target.value }))}
+                        onChange={(e) => setFormField({ lives_with_dogs_count: e.target.value })}
                         className="pet-input text-base bg-white"
                         disabled={!formData.lives_with_dogs}
                       />
@@ -1093,7 +1157,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <input
                           type="checkbox"
                           checked={formData.plays_with_dogs}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, plays_with_dogs: e.target.checked }))}
+                          onChange={(e) => setFormField({ plays_with_dogs: e.target.checked })}
                           className="w-4 h-4 text-amber-600 rounded border-gray-300"
                         />
                         Juega con otros perros
@@ -1111,10 +1175,9 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                                 type="checkbox"
                                 checked={checked}
                                 onChange={(e) => {
-                                  setFormData((prev) => {
+                                  setFormField((prev) => {
                                     const current = prev.familiar_with_animals || [];
                                     return {
-                                      ...prev,
                                       familiar_with_animals: e.target.checked
                                         ? [...current, opt.key]
                                         : current.filter((k) => k !== opt.key),
@@ -1132,15 +1195,15 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-amber-200 bg-white text-sm">
-                        <input type="checkbox" checked={formData.likes_water} onChange={(e) => setFormData((prev) => ({ ...prev, likes_water: e.target.checked }))} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
+                        <input type="checkbox" checked={formData.likes_water} onChange={(e) => setFormField({ likes_water: e.target.checked })} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
                         Le gusta el agua
                       </label>
                       <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-amber-200 bg-white text-sm">
-                        <input type="checkbox" checked={formData.likes_pool} onChange={(e) => setFormData((prev) => ({ ...prev, likes_pool: e.target.checked }))} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
+                        <input type="checkbox" checked={formData.likes_pool} onChange={(e) => setFormField({ likes_pool: e.target.checked })} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
                         Se mete a la pileta
                       </label>
                       <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-amber-200 bg-white text-sm sm:col-span-2">
-                        <input type="checkbox" checked={formData.walks_outside_neighborhood} onChange={(e) => setFormData((prev) => ({ ...prev, walks_outside_neighborhood: e.target.checked }))} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
+                        <input type="checkbox" checked={formData.walks_outside_neighborhood} onChange={(e) => setFormField({ walks_outside_neighborhood: e.target.checked })} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
                         Autoriza pasear por los alrededores (además del barrio cerrado)
                       </label>
                     </div>
@@ -1148,69 +1211,69 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Miedos</label>
-                        <input value={formData.fears} onChange={(e) => setFormData((prev) => ({ ...prev, fears: e.target.value }))} className="pet-input text-base bg-white w-full" placeholder="Truenos, hombres, motos…" />
+                        <input value={formData.fears} onChange={(e) => setFormField({ fears: e.target.value })} className="pet-input text-base bg-white w-full" placeholder="Truenos, hombres, motos…" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Si rompe cosas, ¿cuáles?</label>
-                        <input value={formData.destroys_what} onChange={(e) => setFormData((prev) => ({ ...prev, destroys_what: e.target.value }))} className="pet-input text-base bg-white w-full" placeholder="Almohadones, zapatos…" />
+                        <input value={formData.destroys_what} onChange={(e) => setFormField({ destroys_what: e.target.value })} className="pet-input text-base bg-white w-full" placeholder="Almohadones, zapatos…" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Alimento (marca)</label>
-                        <input value={formData.food_brand} onChange={(e) => setFormData((prev) => ({ ...prev, food_brand: e.target.value }))} className="pet-input text-base bg-white w-full" />
+                        <input value={formData.food_brand} onChange={(e) => setFormField({ food_brand: e.target.value })} className="pet-input text-base bg-white w-full" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Cantidad y veces/día</label>
                         <div className="flex gap-2">
-                          <input value={formData.food_amount} onChange={(e) => setFormData((prev) => ({ ...prev, food_amount: e.target.value }))} className="pet-input text-base bg-white w-full" placeholder="Ej. 150 g" />
-                          <input value={formData.food_times_per_day} onChange={(e) => setFormData((prev) => ({ ...prev, food_times_per_day: e.target.value }))} className="pet-input text-base bg-white w-24" placeholder="Veces" />
+                          <input value={formData.food_amount} onChange={(e) => setFormField({ food_amount: e.target.value })} className="pet-input text-base bg-white w-full" placeholder="Ej. 150 g" />
+                          <input value={formData.food_times_per_day} onChange={(e) => setFormField({ food_times_per_day: e.target.value })} className="pet-input text-base bg-white w-24" placeholder="Veces" />
                         </div>
                       </div>
                       <div className="sm:col-span-2">
                         <label className="block text-sm font-bold text-amber-900 mb-1">Dieta especial (detalle)</label>
-                        <input value={formData.special_diet_details} onChange={(e) => setFormData((prev) => ({ ...prev, special_diet_details: e.target.value }))} className="pet-input text-base bg-white w-full" placeholder="Sin pollo, hipoalergénico…" />
+                        <input value={formData.special_diet_details} onChange={(e) => setFormField({ special_diet_details: e.target.value })} className="pet-input text-base bg-white w-full" placeholder="Sin pollo, hipoalergénico…" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Vacunas que tiene</label>
-                        <input value={formData.intake_vaccines} onChange={(e) => setFormData((prev) => ({ ...prev, intake_vaccines: e.target.value }))} className="pet-input text-base bg-white w-full" placeholder="Antirrábica, séxtuple…" />
+                        <input value={formData.intake_vaccines} onChange={(e) => setFormField({ intake_vaccines: e.target.value })} className="pet-input text-base bg-white w-full" placeholder="Antirrábica, séxtuple…" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Remedio que toma</label>
-                        <input value={formData.intake_medication} onChange={(e) => setFormData((prev) => ({ ...prev, intake_medication: e.target.value }))} className="pet-input text-base bg-white w-full" />
+                        <input value={formData.intake_medication} onChange={(e) => setFormField({ intake_medication: e.target.value })} className="pet-input text-base bg-white w-full" />
                       </div>
                       <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-amber-200 bg-white text-sm">
-                        <input type="checkbox" checked={formData.intake_dewormed_internal} onChange={(e) => setFormData((prev) => ({ ...prev, intake_dewormed_internal: e.target.checked }))} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
+                        <input type="checkbox" checked={formData.intake_dewormed_internal} onChange={(e) => setFormField({ intake_dewormed_internal: e.target.checked })} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
                         Desparasitado interno
                       </label>
                       <label className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-amber-200 bg-white text-sm">
-                        <input type="checkbox" checked={formData.intake_dewormed_external} onChange={(e) => setFormData((prev) => ({ ...prev, intake_dewormed_external: e.target.checked }))} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
+                        <input type="checkbox" checked={formData.intake_dewormed_external} onChange={(e) => setFormField({ intake_dewormed_external: e.target.checked })} className="w-4 h-4 text-amber-600 rounded border-gray-300" />
                         Desparasitación externa
                       </label>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Alergias</label>
-                        <input value={formData.allergies} onChange={(e) => setFormData((prev) => ({ ...prev, allergies: e.target.value }))} className="pet-input text-base bg-white w-full" />
+                        <input value={formData.allergies} onChange={(e) => setFormField({ allergies: e.target.value })} className="pet-input text-base bg-white w-full" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Problema de salud</label>
-                        <input value={formData.health_issues} onChange={(e) => setFormData((prev) => ({ ...prev, health_issues: e.target.value }))} className="pet-input text-base bg-white w-full" />
+                        <input value={formData.health_issues} onChange={(e) => setFormField({ health_issues: e.target.value })} className="pet-input text-base bg-white w-full" />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Contacto (nombre)</label>
-                        <input value={formData.contact_name} onChange={(e) => setFormData((prev) => ({ ...prev, contact_name: e.target.value }))} className="pet-input text-base bg-white w-full" />
+                        <input value={formData.contact_name} onChange={(e) => setFormField({ contact_name: e.target.value })} className="pet-input text-base bg-white w-full" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Teléfono</label>
-                        <input value={formData.contact_phone} onChange={(e) => setFormData((prev) => ({ ...prev, contact_phone: e.target.value }))} className="pet-input text-base bg-white w-full" />
+                        <input value={formData.contact_phone} onChange={(e) => setFormField({ contact_phone: e.target.value })} className="pet-input text-base bg-white w-full" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Email</label>
-                        <input value={formData.contact_email} onChange={(e) => setFormData((prev) => ({ ...prev, contact_email: e.target.value }))} className="pet-input text-base bg-white w-full" />
+                        <input value={formData.contact_email} onChange={(e) => setFormField({ contact_email: e.target.value })} className="pet-input text-base bg-white w-full" />
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Notas de contacto</label>
-                        <input value={formData.contact_notes} onChange={(e) => setFormData((prev) => ({ ...prev, contact_notes: e.target.value }))} className="pet-input text-base bg-white w-full" placeholder="Horario, familiar, etc." />
+                        <input value={formData.contact_notes} onChange={(e) => setFormField({ contact_notes: e.target.value })} className="pet-input text-base bg-white w-full" placeholder="Horario, familiar, etc." />
                       </div>
                     </div>
 
@@ -1218,7 +1281,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                       <label className="block text-sm font-bold text-amber-900 mb-1">Otras notas de cuidado</label>
                       <textarea
                         value={formData.care_notes}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, care_notes: e.target.value }))}
+                        onChange={(e) => setFormField({ care_notes: e.target.value })}
                         rows={3}
                         className="pet-input text-base bg-white w-full"
                         placeholder="Cualquier otro dato del formulario…"
@@ -1232,7 +1295,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         type="checkbox"
                         id="isCastrated"
                         checked={formData.is_castrated}
-                        onChange={e => setFormData((prev) => ({ ...prev, is_castrated: e.target.checked}))}
+                        onChange={e => setFormField({ is_castrated: e.target.checked})}
                         className="w-5 h-5 text-indigo-600 rounded border-gray-300"
                       />
                       <label htmlFor="isCastrated" className="text-sm font-medium text-gray-700">
@@ -1250,7 +1313,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         step="0.1"
                         placeholder="Ej. 12.5"
                         value={formData.weight_kg}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, weight_kg: e.target.value }))}
+                        onChange={(e) => setFormField({ weight_kg: e.target.value })}
                         className="pet-select text-base"
                       />
                       {editingId && (
@@ -1269,7 +1332,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                       type="checkbox"
                       id="isActive"
                       checked={formData.is_active}
-                      onChange={e => setFormData((prev) => ({ ...prev, is_active: e.target.checked}))}
+                      onChange={e => setFormField({ is_active: e.target.checked})}
                       className="w-5 h-5 text-indigo-600 rounded border-gray-300"
                     />
                     <label htmlFor="isActive" className="text-sm font-medium text-gray-700">
@@ -1282,7 +1345,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                       <label className="block text-sm font-bold text-gray-700 mb-1">Residencia</label>
                       <select
                         value={formData.residence}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, residence: e.target.value}))}
+                        onChange={(e) => setFormField({ residence: e.target.value})}
                         className="pet-select text-base"
                       >
                         <option value="">No definida</option>
