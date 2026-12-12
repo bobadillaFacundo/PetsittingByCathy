@@ -488,4 +488,5 @@ class AiUsageLog(Base):
     prompt_tokens = Column(Integer, default=0, nullable=False)
     completion_tokens = Column(Integer, default=0, nullable=False)
     total_tokens = Column(Integer, default=0, nullable=False)
+    duration_ms = Column(Integer, nullable=True)  # latencia de la llamada (STT/NLP)
     created_at = Column(DateTime, default=now_ar, nullable=False, index=True)

@@ -528,6 +528,15 @@ def migrate():
         inspector = inspect(engine)
         _migrate_medication_start_date(inspector)
 
+        # --- Consumo IA: latencia por llamada (STT/NLP) ---
+        inspector = inspect(engine)
+        if table_exists(inspector, "ai_usage_logs") and not column_exists(
+            inspector, "ai_usage_logs", "duration_ms"
+        ):
+            print("Agregando ai_usage_logs.duration_ms...")
+            run_ddl("ALTER TABLE ai_usage_logs ADD COLUMN IF NOT EXISTS duration_ms INTEGER")
+            print("  OK ai_usage_logs.duration_ms")
+
         # --- Vacunas: foto/certificado asociado ---
         inspector = inspect(engine)
         if table_exists(inspector, "vaccines") and not column_exists(inspector, "vaccines", "document_url"):

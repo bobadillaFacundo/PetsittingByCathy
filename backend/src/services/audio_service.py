@@ -1,5 +1,6 @@
 import shutil
 import os
+import time
 import requests
 import json
 from fastapi import UploadFile
@@ -30,9 +31,27 @@ DEEPSEEK_URL = (
     else f"{_DEEPSEEK_BASE}/chat/completions"
 )
 
-# Modelo STT de Groq para transcripción de audio
-GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
-GROQ_STT_URL   = "https://api.groq.com/openai/v1/audio/transcriptions"
+# Modelos STT de Groq (free). Turbo primero; si da 429/error, prueba el full.
+GROQ_STT_MODEL = (os.getenv("GROQ_STT_MODEL") or "whisper-large-v3-turbo").strip()
+GROQ_STT_MODEL_FALLBACK = (
+    os.getenv("GROQ_STT_MODEL_FALLBACK") or "whisper-large-v3"
+).strip()
+GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+
+
+def _stt_models_to_try() -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for name in (GROQ_STT_MODEL, GROQ_STT_MODEL_FALLBACK, "whisper-large-v3-turbo", "whisper-large-v3"):
+        n = (name or "").strip()
+        if n and n not in seen:
+            # distil-en no sirve para español
+            if "distil" in n.lower() and n.lower().endswith("-en"):
+                continue
+            seen.add(n)
+            ordered.append(n)
+    return ordered
+
 
 # Custom Whisper server (OpenAI compatible API)
 USE_CUSTOM_WHISPER = os.getenv("USE_CUSTOM_WHISPER", "0").strip().lower() in ("1", "true", "yes")
@@ -62,50 +81,74 @@ whisper_model = None
 
 # Audio/STT: siempre Groq (nunca DeepSeek).
 if GROQ_API_KEY:
-    print(f"[STT] Siempre Groq -> modelo={GROQ_STT_MODEL}")
+    print(f"[STT] Groq -> modelos={_stt_models_to_try()}")
 elif USE_CUSTOM_WHISPER:
     print(f"[STT] Fallback Whisper Custom (sin GROQ_API_KEY) -> {CUSTOM_WHISPER_URL}")
 else:
-    print("ADVERTENCIA: GROQ_API_KEY no configurada. STT de audio fallará o usará mock.")
+    print("ADVERTENCIA: GROQ_API_KEY no configurada. STT de audio fallará.")
 
-# DeepSeek: chat, clima, evolución, reporte de estadía, etc.
-# Groq: STT + extracción de voz + Exportar Historias (historia clínica).
-GROQ_PREFERRED_PURPOSES = frozenset({
-    "extraccion_eventos",  # análisis del transcript de voz
-    "historia_clinica",    # Exportar Historias (PDF)
-})
+# DeepSeek: TODO el NLP que pueda (extracción, historias, chat, clima, etc.).
+# Groq free: SOLO STT (los 2 Whisper) para no agotar cuota en NLP.
+# Groq NLP queda solo como respaldo si DeepSeek falla.
+GROQ_PREFERRED_PURPOSES = frozenset()
+
+# Si Groq da 429/cuota, se "enfría" y el NLP pasa a DeepSeek hasta que expire.
+_GROQ_COOLDOWN_UNTIL = 0.0
+_GROQ_COOLDOWN_SECONDS = int(os.getenv("GROQ_COOLDOWN_SECONDS") or "300")  # 5 min
+
+
+def _mark_groq_cooling(reason: str = "") -> None:
+    global _GROQ_COOLDOWN_UNTIL
+    _GROQ_COOLDOWN_UNTIL = time.time() + max(30, _GROQ_COOLDOWN_SECONDS)
+    print(
+        f"[Groq] En espera hasta {_GROQ_COOLDOWN_SECONDS}s "
+        f"(NLP usará DeepSeek). {reason}".strip()
+    )
+
+
+def _groq_is_cooling() -> bool:
+    return time.time() < _GROQ_COOLDOWN_UNTIL
+
+
+def _groq_cooldown_remaining_s() -> int:
+    return max(0, int(_GROQ_COOLDOWN_UNTIL - time.time()))
+
+
+def _is_rate_limit_error(exc_or_text) -> bool:
+    text = str(exc_or_text or "").lower()
+    return any(
+        token in text
+        for token in ("429", "rate_limit", "rate limit", "quota", "too many requests")
+    )
 
 if USE_DEEPSEEK and DEEPSEEK_API_KEY:
-    print(f"[NLP] DeepSeek -> chat/clima/evolución/estadía ({DEEPSEEK_MODEL})")
+    print(f"[NLP] DeepSeek primario (todo NLP) -> {DEEPSEEK_MODEL}")
 if GROQ_API_KEY:
-    print(
-        f"[NLP] Groq -> STT + extraccion_eventos + historia_clinica ({GROQ_MODEL})"
-    )
+    print(f"[NLP] Groq solo respaldo NLP + STT Whisper ({GROQ_MODEL})")
 elif _VLLM_BASE:
     print(f"[NLP] Fallback vLLM ({VLLM_MODEL}) -> {VLLM_URL}")
 else:
     print("[NLP] ADVERTENCIA: sin Groq ni DeepSeek configurados para NLP.")
 
 
-def _transcribe_with_api(file_path: str) -> str:
-    """Transcribe audio SIEMPRE con Groq si hay key (DeepSeek no se usa para audio)."""
-    if GROQ_API_KEY:
-        url = GROQ_STT_URL
-        headers = {"Authorization": f"Bearer {GROQ_API_KEY}"}
-        model = GROQ_STT_MODEL
-    elif USE_CUSTOM_WHISPER:
-        url = CUSTOM_WHISPER_URL
-        headers = {}
-        model = "whisper-1"
-    else:
-        raise RuntimeError("No hay GROQ_API_KEY para transcribir audio.")
+def _log_stt_usage(*, provider: str, model: str, duration_ms: int, ok: bool) -> None:
+    from src.services.ai_usage import log_ai_usage
 
+    log_ai_usage(
+        provider=provider,
+        model=model,
+        purpose="transcripcion_audio" if ok else "transcripcion_audio_error",
+        duration_ms=duration_ms,
+        total_tokens=0,
+    )
+
+
+def _transcribe_once(file_path: str, *, url: str, headers: dict, model: str) -> str:
     data = {
         "model": model,
         "language": "es",
         "response_format": "json",
     }
-
     with open(file_path, "rb") as audio_file:
         response = requests.post(
             url,
@@ -114,8 +157,66 @@ def _transcribe_with_api(file_path: str) -> str:
             data=data,
             timeout=120,
         )
+    if response.status_code == 429:
+        raise RuntimeError(f"rate_limit 429 modelo={model}: {response.text[:200]}")
     response.raise_for_status()
     return response.json().get("text", "").strip()
+
+
+def _transcribe_with_api(file_path: str) -> str:
+    """Transcribe audio SIEMPRE con Groq si hay key; prueba modelo fallback free si falla."""
+    if GROQ_API_KEY:
+        url = GROQ_STT_URL
+        headers = {"Authorization": f"Bearer {GROQ_API_KEY}"}
+        models = _stt_models_to_try()
+        errors: list[str] = []
+        for model in models:
+            t0 = time.perf_counter()
+            try:
+                text = _transcribe_once(file_path, url=url, headers=headers, model=model)
+                duration_ms = int((time.perf_counter() - t0) * 1000)
+                _log_stt_usage(provider="groq", model=model, duration_ms=duration_ms, ok=True)
+                if model != models[0]:
+                    print(f"[STT] OK con fallback modelo={model} ({duration_ms} ms)")
+                else:
+                    print(f"[STT] OK modelo={model} ({duration_ms} ms)")
+                return text
+            except Exception as e:
+                duration_ms = int((time.perf_counter() - t0) * 1000)
+                _log_stt_usage(provider="groq", model=model, duration_ms=duration_ms, ok=False)
+                print(f"[STT] Falló modelo={model} ({duration_ms} ms): {e}")
+                errors.append(f"{model}: {e}")
+                if _is_rate_limit_error(e):
+                    _mark_groq_cooling(f"STT {model}")
+                continue
+        raise RuntimeError(" | ".join(errors) if errors else "STT Groq sin modelos")
+
+    if USE_CUSTOM_WHISPER:
+        t0 = time.perf_counter()
+        try:
+            text = _transcribe_once(
+                file_path,
+                url=CUSTOM_WHISPER_URL,
+                headers={},
+                model="whisper-1",
+            )
+            _log_stt_usage(
+                provider="whisper_custom",
+                model="whisper-1",
+                duration_ms=int((time.perf_counter() - t0) * 1000),
+                ok=True,
+            )
+            return text
+        except Exception:
+            _log_stt_usage(
+                provider="whisper_custom",
+                model="whisper-1",
+                duration_ms=int((time.perf_counter() - t0) * 1000),
+                ok=False,
+            )
+            raise
+
+    raise RuntimeError("No hay GROQ_API_KEY para transcribir audio.")
 
 
 class AudioService:
@@ -137,8 +238,13 @@ class AudioService:
                 return transcript
             except Exception as e:
                 print(f"[STT] Error con API de transcripción: {e}")
+                raise RuntimeError(
+                    "No se pudo transcribir el audio. Revisá la cuota/API key de Groq e intentá de nuevo."
+                ) from e
 
-        return "Theo comió, tomó agua, hizo pis, no hizo caca. Cleopatra tomó poca agua y tuvo caca blanda."
+        raise RuntimeError(
+            "No hay servicio de transcripción configurado (GROQ_API_KEY o Whisper custom)."
+        )
 
 
 class NLPService:
@@ -176,6 +282,7 @@ class NLPService:
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
+        t0 = time.perf_counter()
         response = requests.post(url, headers=headers, json=payload, timeout=timeout)
         response.raise_for_status()
         data = response.json()
@@ -184,6 +291,7 @@ class NLPService:
             model=payload.get("model"),
             purpose=purpose,
             payload=data,
+            duration_ms=int((time.perf_counter() - t0) * 1000),
         )
         content = extract_groq_text(data)
         if not content:
@@ -220,6 +328,7 @@ class NLPService:
             }
             if json_format:
                 payload["response_format"] = {"type": "json_object"}
+            t0 = time.perf_counter()
             response = requests.post(
                 GROQ_URL,
                 headers={
@@ -229,6 +338,7 @@ class NLPService:
                 json=payload,
                 timeout=90,
             )
+            duration_ms = int((time.perf_counter() - t0) * 1000)
             if response.status_code == 200:
                 data = response.json()
                 content = extract_groq_text(data)
@@ -238,9 +348,14 @@ class NLPService:
                         model=model_name,
                         purpose=purpose,
                         payload=data,
+                        duration_ms=duration_ms,
                     )
                     return content
                 last_error = f"Groq {model_name} devolvió contenido vacío"
+                continue
+            if response.status_code == 429 or _is_rate_limit_error(response.text):
+                _mark_groq_cooling(f"NLP {model_name}")
+                last_error = f"rate_limit 429 modelo={model_name}: {response.text[:200]}"
                 continue
             if is_groq_model_unavailable(response.status_code, response.text):
                 print(f"[NLP] Groq modelo no disponible ({model_name}): {response.text[:180]}")
@@ -275,20 +390,24 @@ class NLPService:
     ) -> str:
         """
         NLP routing:
-        - Groq primero: extraccion_eventos (voz) + historia_clinica (Exportar)
-        - DeepSeek primero: chat, clima, evolución, reporte_estadia, resto
-        - El otro proveedor actúa de respaldo
-        Audio/STT nunca pasa por acá: siempre Groq en AudioService.
+        - DeepSeek primero para TODO el NLP (ahorra cuota Groq free)
+        - Groq NLP solo si DeepSeek falla y Groq no está en cooldown
+        Audio/STT nunca pasa por acá: siempre Groq Whisper en AudioService.
         """
         messages = NLPService._with_spanish(messages)
         if temperature is None:
             temperature = 0.05 if json_format else 0.7
 
         errors = []
-        prefer_groq = purpose in GROQ_PREFERRED_PURPOSES
+        # Reservar Groq free para Whisper: NLP siempre intenta DeepSeek primero.
+        prefer_groq = bool(GROQ_PREFERRED_PURPOSES) and purpose in GROQ_PREFERRED_PURPOSES
+        if prefer_groq and _groq_is_cooling():
+            prefer_groq = False
 
         def try_groq():
             if not GROQ_API_KEY:
+                return None
+            if _groq_is_cooling() and USE_DEEPSEEK and DEEPSEEK_API_KEY:
                 return None
             return NLPService._call_groq(messages, json_format, temperature, purpose)
 
@@ -308,6 +427,8 @@ class NLPService:
             if result is not None:
                 return result
         except Exception as e:
+            if prefer_groq and _is_rate_limit_error(e):
+                _mark_groq_cooling(f"NLP {purpose}")
             print(f"[NLP] {primary_name} falló ({purpose}), intento {secondary_name}: {e}")
             errors.append(f"{primary_name}: {e}")
 
@@ -316,6 +437,8 @@ class NLPService:
             if result is not None:
                 return result
         except Exception as e:
+            if secondary_name == "Groq" and _is_rate_limit_error(e):
+                _mark_groq_cooling(f"NLP {purpose}")
             print(f"[NLP] {secondary_name} falló ({purpose}): {e}")
             errors.append(f"{secondary_name}: {e}")
 
@@ -508,6 +631,46 @@ Redactá el documento final consolidado en español, texto plano.
                 + "\n".join(lines[:30])
             )
 
+    # Firmas típicas del mock viejo / few-shot que modelos free copiaban
+    _FAKE_TRANSCRIPT_MARKERS = (
+        "theo comió",
+        "cleopatra tomó",
+        "luna morfó todo",
+        "vomitó amarillo",
+    )
+
+    @staticmethod
+    def _reject_example_extraction(data: Dict[str, Any], transcript: str, animal_name: str) -> Dict[str, Any]:
+        """Si el modelo devolvió el ejemplo/mock en vez del audio real, conservar el transcript real sin inserts inventados."""
+        if not isinstance(data, dict):
+            return {"cleaned_text": transcript, "data": []}
+
+        cleaned = (data.get("cleaned_text") or "").strip()
+        real = (transcript or "").strip()
+        cleaned_l = cleaned.lower()
+        real_l = real.lower()
+
+        # Solo si el texto limpio trae firmas del mock/ejemplo Y el audio real no las tenía
+        looks_fake = any(
+            m in cleaned_l and m not in real_l
+            for m in NLPService._FAKE_TRANSCRIPT_MARKERS
+        )
+
+        if looks_fake:
+            print(
+                f"[NLP] Extracción descartada (parece ejemplo/mock). "
+                f"transcript={real[:80]!r} cleaned={cleaned[:80]!r}"
+            )
+            return {
+                "cleaned_text": real or cleaned,
+                "data": [{
+                    "animal": animal_name,
+                    "severity": "normal",
+                    "inserts": [],
+                }],
+            }
+        return data
+
     @staticmethod
     def extract_events_from_transcript(transcript: str, dictionaries: list, animal_name: str, tag_sets: list) -> Dict[str, Any]:
         # Construir configuración de etiquetas
@@ -520,34 +683,31 @@ Redactá el documento final consolidado en español, texto plano.
         prompt = f"""
 ERES UN EXTRACTOR DE DATOS ESTRICTO. Extrae la información del reporte veterinario para el paciente "{animal_name}" en formato JSON.
 Reglas CRÍTICAS Y OBLIGATORIAS (PENALIZACIÓN SI NO SE CUMPLEN):
-1. SOLO extrae eventos que se mencionaron EXPLÍCITAMENTE. NO INFIERAS, NO ASUMAS, NO INVENTES.
+1. SOLO extrae eventos que se mencionaron EXPLÍCITAMENTE en REPORTE REAL. NO INFIERAS, NO ASUMAS, NO INVENTES.
 2. Todo el reporte corresponde exclusivamente a "{animal_name}".
-3. Para cada evento extraído, debes indicar:
+3. "cleaned_text" debe ser el texto del REPORTE REAL (o una limpieza mínima del mismo). PROHIBIDO inventar otro texto.
+4. Para cada evento extraído, debes indicar:
    - "standard_set": ESTRICTAMENTE UNO DE LOS CONJUNTOS CONOCIDOS LISTADOS ABAJO. ¡PROHIBIDO inventar nombres nuevos! Si es un síntoma o problema general y no hay conjunto específico, usa "Enfermedad" u "Observación".
-   - "spoken_variant": El verbo o acción exacta que dijo el usuario (por ejemplo: "morfó", "garcó", "vomitó").
-   - "value": El valor, cantidad, estado o descripción. MUY IMPORTANTE: Si es negativo (ej. "no hizo caca"), el valor debe ser "no" o "nada". Si es positivo, pon el estado (ej: "todo", "normal", "blanda", "sangre", "mitad"). Si el conjunto es "Peso", el valor debe ser SOLO el número en kilogramos (ej: "12.5", "8") sin unidades.
-4. Evalúa la urgencia médica global de este reporte para el paciente y asígnala al campo "severity". Solo puedes usar estos valores exactos:
+   - "spoken_variant": El verbo o acción exacta que dijo el usuario.
+   - "value": El valor, cantidad, estado o descripción. Si es negativo (ej. "no hizo caca"), el valor debe ser "no" o "nada". Si es positivo, pon el estado (ej: "todo", "normal", "blanda", "sangre", "mitad"). Si el conjunto es "Peso", el valor debe ser SOLO el número en kilogramos sin unidades.
+5. Evalúa la urgencia médica global de este reporte para el paciente y asígnala al campo "severity". Solo puedes usar estos valores exactos:
    - "normal": Si comió, hizo pis y no hay anomalías.
    - "observation": Si hay síntomas leves o inusuales (ej: caca blanda, no comió, poco ánimo).
    - "critical": Si hay síntomas graves (ej: vómito repetido, sangre). ¡No seas exagerado, usa critical solo si es emergencia real!
+6. Si el reporte no menciona un conjunto, NO lo incluyas. Si no hay eventos claros, devolvé "inserts": [].
 
 Conjuntos conocidos permitidos (USAR ESTRICTAMENTE SOLO ESTOS NOMBRES):
 {tags_instructions}
 
-EJEMPLO (solo formato, NO copiar los datos):
-Reporte: "Luna morfó todo, tomó agua normal, no hizo caca y vomitó amarillo."
-Respuesta:
+Formato JSON obligatorio (esquema vacío; NO uses estos valores literales):
 {{
-  "cleaned_text": "Luna morfó todo, tomó agua normal, no hizo caca y vomitó amarillo.",
+  "cleaned_text": "<texto del reporte real>",
   "data": [
     {{
       "animal": "{animal_name}",
-      "severity": "observation",
+      "severity": "normal|observation|critical",
       "inserts": [
-        {{"standard_set": "Comida", "spoken_variant": "morfó", "value": "todo"}},
-        {{"standard_set": "Agua", "spoken_variant": "tomó agua", "value": "normal"}},
-        {{"standard_set": "Caca", "spoken_variant": "hizo caca", "value": "no"}},
-        {{"standard_set": "Enfermedad", "spoken_variant": "vomitó", "value": "amarillo"}}
+        {{"standard_set": "<uno de los conjuntos>", "spoken_variant": "<palabra dicha>", "value": "<valor>"}}
       ]
     }}
   ]
@@ -556,7 +716,7 @@ Respuesta:
 Si mencionan peso (ej. "pesa 12 kilos"), agrega un evento con standard_set "Peso" y value numérico. El peso es OPCIONAL: no lo inventes si no se mencionó.
 
 REPORTE REAL A ANALIZAR: "{transcript}"
-Responde ÚNICAMENTE con el objeto JSON. NO inventes eventos que no se mencionaron.
+Responde ÚNICAMENTE con el objeto JSON basado en ese reporte. NO inventes eventos.
 """
         try:
             content = NLPService._call_llm(
@@ -569,7 +729,8 @@ Responde ÚNICAMENTE con el objeto JSON. NO inventes eventos que no se mencionar
             content = content.replace("```json", "").replace("```", "").strip()
             
             data = json.loads(content)
-            return data # Devuelve tanto cleaned_text como data
+            data = NLPService._reject_example_extraction(data, transcript, animal_name)
+            return data
         except Exception as e:
             print(f"Error con LLM (extracción): {e}")
             return []

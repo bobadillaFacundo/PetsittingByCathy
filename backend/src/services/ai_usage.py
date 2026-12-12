@@ -41,6 +41,7 @@ def log_ai_usage(
     prompt_tokens: int = 0,
     completion_tokens: int = 0,
     total_tokens: int = 0,
+    duration_ms: Optional[int] = None,
 ) -> None:
     """Persiste el uso. Nunca interrumpe el flujo NLP si falla."""
     try:
@@ -66,6 +67,7 @@ def log_ai_usage(
                     prompt_tokens=prompt_tokens,
                     completion_tokens=completion_tokens,
                     total_tokens=total_tokens or (prompt_tokens + completion_tokens),
+                    duration_ms=int(duration_ms) if duration_ms is not None else None,
                 )
             )
             db.commit()
@@ -171,12 +173,30 @@ def build_usage_report(db: Session, *, recent_limit: int = 40) -> dict[str, Any]
             AiUsageLog.purpose,
             func.count(AiUsageLog.id),
             func.coalesce(func.sum(AiUsageLog.total_tokens), 0),
+            func.avg(AiUsageLog.duration_ms),
         )
         .filter(AiUsageLog.created_at >= month_start)
         .group_by(AiUsageLog.purpose)
         .order_by(func.coalesce(func.sum(AiUsageLog.total_tokens), 0).desc())
         .all()
     )
+
+    stt_rows = (
+        db.query(AiUsageLog)
+        .filter(
+            AiUsageLog.created_at >= month_start,
+            AiUsageLog.purpose == "transcripcion_audio",
+            AiUsageLog.duration_ms.isnot(None),
+        )
+        .all()
+    )
+    stt_durations = [int(r.duration_ms) for r in stt_rows if r.duration_ms is not None]
+    stt_stats = {
+        "calls": len(stt_durations),
+        "avg_ms": int(round(sum(stt_durations) / len(stt_durations))) if stt_durations else None,
+        "max_ms": max(stt_durations) if stt_durations else None,
+        "min_ms": min(stt_durations) if stt_durations else None,
+    }
 
     recent = (
         db.query(AiUsageLog)
@@ -192,6 +212,7 @@ def build_usage_report(db: Session, *, recent_limit: int = 40) -> dict[str, Any]
             "month": period_stats(month_start),
             "all": period_stats(None),
         },
+        "stt_month": stt_stats,
         "by_provider_month": [
             {
                 "provider": p,
@@ -207,8 +228,9 @@ def build_usage_report(db: Session, *, recent_limit: int = 40) -> dict[str, Any]
                 "purpose": purpose or "nlp",
                 "calls": int(c or 0),
                 "total_tokens": int(tt or 0),
+                "avg_ms": int(round(avg_ms)) if avg_ms is not None else None,
             }
-            for purpose, c, tt in by_purpose_rows
+            for purpose, c, tt, avg_ms in by_purpose_rows
         ],
         "recent": [
             {
@@ -219,6 +241,7 @@ def build_usage_report(db: Session, *, recent_limit: int = 40) -> dict[str, Any]
                 "prompt_tokens": r.prompt_tokens,
                 "completion_tokens": r.completion_tokens,
                 "total_tokens": r.total_tokens,
+                "duration_ms": r.duration_ms,
                 "created_at": r.created_at.isoformat(timespec="seconds") if r.created_at else None,
             }
             for r in recent

@@ -97,7 +97,10 @@ async def analyze_voice_report(
     file_path = await AudioService.save_audio(audio_file)
     
     # 2. Transcribir (Whisper)
-    transcript = AudioService.transcribe_audio(file_path)
+    try:
+        transcript = AudioService.transcribe_audio(file_path)
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
     
     # 3. Extraer info NLP
     dictionaries = db.query(DataDictionary).all()
@@ -144,7 +147,7 @@ def confirm_report(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    from src.models.models import DiagnosisCatalog, MedicationCatalog, AnimalDiagnosis, AnimalMedication, AnimalObservation
+    from src.models.models import DiagnosisCatalog, AnimalDiagnosis, AnimalObservation
     saved_reports = []
     
     # Guardar en Base de Datos
@@ -214,24 +217,8 @@ def confirm_report(
                     db.flush()
                 animal_diag = AnimalDiagnosis(animal_id=animal.id, diagnosis_id=catalog.id, date_diagnosed=today_ar())
                 db.add(animal_diag)
-                
-            elif table_name == "AnimalMedication":
-                med_name = fields.get("medication_name")
-                if not med_name: continue
-                catalog = db.query(MedicationCatalog).filter(MedicationCatalog.name.ilike(f"%{med_name}%")).first()
-                if not catalog:
-                    catalog = MedicationCatalog(name=med_name)
-                    db.add(catalog)
-                    db.flush()
-                dosage = fields.get("dosage") or "No especificada"
-                animal_med = AnimalMedication(
-                    animal_id=animal.id,
-                    medication_id=catalog.id,
-                    dosage=dosage,
-                    frequency="Según indicación",
-                    start_date=today_ar(),
-                )
-                db.add(animal_med)
+
+            # AnimalMedication: no se crea desde dictado/voz; solo carga manual en ficha.
                 
             elif table_name == "AnimalObservation":
                 text = fields.get("observation")
@@ -308,12 +295,9 @@ def _map_nlp_to_extracted_data(nlp_result, animal_name, db):
                     "table_name": "AnimalDiagnosis",
                     "fields": {"diagnosis_name": val, "spoken_variant": spk_var}
                 })
-            elif std_set.lower() in ["medicacion", "medicación", "remedio"]:
-                mapped_inserts.append({
-                    "table_name": "AnimalMedication",
-                    "fields": {"medication_name": val, "spoken_variant": spk_var, "dosage": "No especificada"}
-                })
             else:
+                # Medicación/remedio se registran como evento del reporte, nunca como
+                # AnimalMedication (esa ficha se carga solo de forma manual).
                 mapped_inserts.append({
                     "table_name": "ReportEvent",
                     "fields": {"event_type_name": std_set, "value": val, "spoken_variant": spk_var}
@@ -327,7 +311,7 @@ def _map_nlp_to_extracted_data(nlp_result, animal_name, db):
 
 def _apply_inserts_to_report(db, report, animal, inserts):
     """Aplica inserts a un reporte existente (solo ReportEvents)."""
-    from src.models.models import DiagnosisCatalog, MedicationCatalog, AnimalDiagnosis, AnimalMedication, AnimalObservation
+    from src.models.models import DiagnosisCatalog, AnimalDiagnosis, AnimalObservation
     event_values = []
     for insert in inserts:
         table_name = insert.get("table_name")
@@ -361,21 +345,7 @@ def _apply_inserts_to_report(db, report, animal, inserts):
                 db.add(catalog)
                 db.flush()
             db.add(AnimalDiagnosis(animal_id=animal.id, diagnosis_id=catalog.id, date_diagnosed=today_ar()))
-        elif table_name == "AnimalMedication":
-            med_name = fields.get("medication_name")
-            if not med_name:
-                continue
-            catalog = db.query(MedicationCatalog).filter(MedicationCatalog.name.ilike(f"%{med_name}%")).first()
-            if not catalog:
-                catalog = MedicationCatalog(name=med_name)
-                db.add(catalog)
-                db.flush()
-            db.add(AnimalMedication(
-                animal_id=animal.id, medication_id=catalog.id,
-                dosage=fields.get("dosage") or "No especificada",
-                frequency="Según indicación",
-                start_date=today_ar(),
-            ))
+        # AnimalMedication: no se crea desde dictado/voz; solo carga manual en ficha.
         elif table_name == "AnimalObservation":
             text = fields.get("observation")
             if text:

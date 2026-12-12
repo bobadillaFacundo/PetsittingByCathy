@@ -7,6 +7,13 @@ function formatTokens(n) {
   return v.toLocaleString('es-AR');
 }
 
+function formatMs(ms) {
+  if (ms == null || Number.isNaN(Number(ms))) return '—';
+  const v = Number(ms);
+  if (v < 1000) return `${Math.round(v)} ms`;
+  return `${(v / 1000).toFixed(1)} s`;
+}
+
 function StatCard({ label, stats }) {
   return (
     <div className="rounded-2xl border border-gray-200 bg-white p-4">
@@ -159,6 +166,42 @@ export default function ConsumoIAPanel() {
               </p>
             </div>
 
+            <div className="rounded-2xl border border-teal-100 bg-teal-50/50 p-4">
+              <h4 className="font-bold text-teal-950 mb-2">Transcripción de audio (STT) · 30 días</h4>
+              {!data?.stt_month?.calls ? (
+                <p className="text-sm text-teal-800/70">
+                  Todavía no hay transcripciones registradas con tiempo.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-white/90 rounded-xl p-3 border border-teal-100">
+                    <p className="text-[11px] font-bold uppercase text-gray-500">Llamadas</p>
+                    <p className="text-xl font-black text-gray-900">
+                      {formatTokens(data.stt_month.calls)}
+                    </p>
+                  </div>
+                  <div className="bg-white/90 rounded-xl p-3 border border-teal-100">
+                    <p className="text-[11px] font-bold uppercase text-gray-500">Promedio</p>
+                    <p className="text-xl font-black text-gray-900">
+                      {formatMs(data.stt_month.avg_ms)}
+                    </p>
+                  </div>
+                  <div className="bg-white/90 rounded-xl p-3 border border-teal-100">
+                    <p className="text-[11px] font-bold uppercase text-gray-500">Más rápido</p>
+                    <p className="text-lg font-bold text-gray-800">
+                      {formatMs(data.stt_month.min_ms)}
+                    </p>
+                  </div>
+                  <div className="bg-white/90 rounded-xl p-3 border border-teal-100">
+                    <p className="text-[11px] font-bold uppercase text-gray-500">Más lento</p>
+                    <p className="text-lg font-bold text-gray-800">
+                      {formatMs(data.stt_month.max_ms)}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="rounded-2xl border border-gray-200 bg-white p-4">
                 <h4 className="font-bold text-gray-800 mb-3">Por proveedor (30 días)</h4>
@@ -190,11 +233,12 @@ export default function ConsumoIAPanel() {
                     {data.by_purpose_month.map((row) => (
                       <li
                         key={row.purpose}
-                        className="flex items-center justify-between text-sm border-b border-gray-50 pb-2"
+                        className="flex items-center justify-between gap-3 text-sm border-b border-gray-50 pb-2"
                       >
-                        <span className="font-semibold text-gray-800">{row.purpose}</span>
-                        <span className="text-gray-600">
+                        <span className="font-semibold text-gray-800 truncate">{row.purpose}</span>
+                        <span className="text-gray-600 whitespace-nowrap">
                           {formatTokens(row.total_tokens)} tok · {formatTokens(row.calls)} calls
+                          {row.avg_ms != null ? ` · ${formatMs(row.avg_ms)}` : ''}
                         </span>
                       </li>
                     ))}
@@ -218,6 +262,7 @@ export default function ConsumoIAPanel() {
                         <th className="px-4 py-2 font-bold">Prov.</th>
                         <th className="px-4 py-2 font-bold">Uso</th>
                         <th className="px-4 py-2 font-bold">Modelo</th>
+                        <th className="px-4 py-2 font-bold text-right">Tiempo</th>
                         <th className="px-4 py-2 font-bold text-right">Tokens</th>
                       </tr>
                     </thead>
@@ -235,6 +280,9 @@ export default function ConsumoIAPanel() {
                           <td className="px-4 py-2 text-gray-700">{row.purpose || 'nlp'}</td>
                           <td className="px-4 py-2 text-gray-500 truncate max-w-[10rem]">
                             {row.model || '—'}
+                          </td>
+                          <td className="px-4 py-2 text-right font-medium text-gray-800 whitespace-nowrap">
+                            {formatMs(row.duration_ms)}
                           </td>
                           <td className="px-4 py-2 text-right font-semibold text-gray-900">
                             {formatTokens(row.total_tokens)}

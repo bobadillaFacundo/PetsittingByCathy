@@ -173,7 +173,12 @@ export default function VoiceRecorder({ onSave }) {
           redirectToLogin();
           return;
         }
-        throw new Error("Error en el servidor al analizar el audio.");
+        let detail = "Error en el servidor al analizar el audio.";
+        try {
+          const errBody = await response.json();
+          if (errBody?.detail) detail = typeof errBody.detail === "string" ? errBody.detail : detail;
+        } catch (_) { /* ignore */ }
+        throw new Error(detail);
       }
 
       const data = await response.json();
@@ -203,7 +208,7 @@ export default function VoiceRecorder({ onSave }) {
           alert("Error crítico: no hay conexión y el dispositivo no permite guardar el reporte localmente.");
         }
       } else {
-        alert("Hubo un error procesando el reporte. Por favor, intenta de nuevo.");
+        alert(error.message || "Hubo un error procesando el reporte. Por favor, intenta de nuevo.");
       }
     } finally {
       setIsProcessing(false);
