@@ -86,23 +86,27 @@ def _build_dashboard(db: Session) -> DashboardResponse:
     latest_vax_ids = [row[0] for row in latest_vaccine_ids]
     
     if latest_vax_ids:
-        expiring_vaccines = db.query(Vaccine).filter(
-            Vaccine.id.in_(latest_vax_ids),
-            Vaccine.next_due_date <= threshold_date,
-        ).all()
+        expiring_vaccines = (
+            db.query(Vaccine)
+            .options(jl(Vaccine.health_record).joinedload(HealthRecord.animal))
+            .filter(
+                Vaccine.id.in_(latest_vax_ids),
+                Vaccine.next_due_date <= threshold_date,
+            )
+            .all()
+        )
         for v in expiring_vaccines:
-            hr = db.query(HealthRecord).filter(HealthRecord.id == v.health_record_id).first()
-            if hr:
-                animal = db.query(Animal).filter(Animal.id == hr.animal_id, Animal.is_active == True).first()
-                if animal:
-                    days_left = (v.next_due_date - today_ar()).days
-                    msg = f"Vacuna vence en {days_left} días" if days_left >= 0 else f"Vacuna VENCIDA hace {-days_left} días"
-                    alerts_list.append(AlertDTO(
-                        animal_id=animal.id,
-                        animal_name=animal.name,
-                        message=msg,
-                        severity="high" if days_left < 0 else "medium"
-                    ))
+            hr = v.health_record
+            animal = hr.animal if hr else None
+            if animal and animal.is_active:
+                days_left = (v.next_due_date - today_ar()).days
+                msg = f"Vacuna vence en {days_left} días" if days_left >= 0 else f"Vacuna VENCIDA hace {-days_left} días"
+                alerts_list.append(AlertDTO(
+                    animal_id=animal.id,
+                    animal_name=animal.name,
+                    message=msg,
+                    severity="high" if days_left < 0 else "medium"
+                ))
                 
     # Desparasitaciones — primero la última por animal+producto, después el umbral.
     latest_deworming_ids = (
@@ -118,14 +122,15 @@ def _build_dashboard(db: Session) -> DashboardResponse:
     
     if latest_dew_ids:
         expiring_dewormings = db.query(Deworming).options(
-            jl(Deworming.product)
+            jl(Deworming.product),
+            jl(Deworming.animal),
         ).filter(
             Deworming.id.in_(latest_dew_ids),
             Deworming.next_due_date <= threshold_date,
         ).all()
         for de in expiring_dewormings:
-            animal = db.query(Animal).filter(Animal.id == de.animal_id, Animal.is_active == True).first()
-            if animal:
+            animal = de.animal
+            if animal and animal.is_active:
                 days_left = (de.next_due_date - today_ar()).days
                 tipo = "Interna" if de.product and de.product.type == "INTERNAL" else "Externa"
                 msg = f"Desparasitación {tipo} vence en {days_left} días" if days_left >= 0 else f"Desparasitación {tipo} VENCIDA hace {-days_left} días"
@@ -138,12 +143,16 @@ def _build_dashboard(db: Session) -> DashboardResponse:
 
     # 4. Alertas críticas no resueltas (palabras clave rojas)
     critical_alerts_list = []
-    unresolved = db.query(CriticalAlert).filter(
-        CriticalAlert.is_resolved == False
-    ).order_by(CriticalAlert.created_at.desc()).all()
+    unresolved = (
+        db.query(CriticalAlert)
+        .options(jl(CriticalAlert.animal))
+        .filter(CriticalAlert.is_resolved == False)
+        .order_by(CriticalAlert.created_at.desc())
+        .all()
+    )
     for ca in unresolved:
-        animal = db.query(Animal).filter(Animal.id == ca.animal_id, Animal.is_active == True).first()
-        if animal:
+        animal = ca.animal
+        if animal and animal.is_active:
             critical_alerts_list.append(CriticalAlertDTO(
                 id=ca.id,
                 animal_id=animal.id,

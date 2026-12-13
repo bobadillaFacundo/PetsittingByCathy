@@ -526,28 +526,32 @@ def get_evolution_analysis(animal_id: int, db: Session = Depends(get_db), curren
 
     # Invertir para que estén en orden cronológico (más antiguo primero) para la IA
     reports = list(reversed(reports))
-    
+    report_ids = [r.id for r in reports]
+    events_by_report: dict[int, list] = {rid: [] for rid in report_ids}
+    if report_ids:
+        events = (
+            db.query(ReportEvent)
+            .options(joinedload(ReportEvent.event_type))
+            .filter(ReportEvent.report_id.in_(report_ids))
+            .all()
+        )
+        for e in events:
+            events_by_report.setdefault(e.report_id, []).append(e)
+
     context_lines = []
     for r in reports:
-        events = db.query(ReportEvent).filter(ReportEvent.report_id == r.id).all()
         date_str = r.created_at.strftime("%Y-%m-%d %H:%M")
-        
         event_descriptions = []
-        for e in events:
-            etype = db.query(EventType).filter(EventType.id == e.event_type_id).first()
-            type_name = etype.name if etype else "Desconocido"
+        for e in events_by_report.get(r.id, []):
+            type_name = e.event_type.name if e.event_type else "Desconocido"
             val = e.value if e.value else ""
             event_descriptions.append(f"{type_name}: {val}")
-            
-        event_str = ", ".join(event_descriptions)
-        if not event_str:
-            event_str = "Sin eventos registrados"
-            
+        event_str = ", ".join(event_descriptions) or "Sin eventos registrados"
         context_lines.append(f"[{date_str}] {event_str}")
-        
+
     history_context = "\n".join(context_lines)
     analysis_result = NLPService.analyze_animal_evolution(animal.name, history_context)
-    
+
     return EvolutionAnalysisResponse(analysis=analysis_result)
 
 from typing import Any

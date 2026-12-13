@@ -62,7 +62,12 @@ def get_calendar_alerts(
     latest_ids = [row[0] for row in latest_deworming_ids]
     
     if latest_ids:
-        dewormings = db.query(Deworming).filter(Deworming.id.in_(latest_ids)).all()
+        dewormings = (
+            db.query(Deworming)
+            .options(joinedload(Deworming.product), joinedload(Deworming.animal))
+            .filter(Deworming.id.in_(latest_ids))
+            .all()
+        )
         for d in dewormings:
             tipo = d.product.type if d.product and d.product.type else ""
             if tipo == "INTERNAL":
@@ -73,9 +78,9 @@ def get_calendar_alerts(
                 alert_type = f"Desparasitación {tipo}" if tipo else "Desparasitación"
             alerts.append({
                 "id": f"alert-deworming-{d.id}",
-                "animal_name": d.animal.name,
+                "animal_name": d.animal.name if d.animal else "?",
                 "alert_type": alert_type,
-                "product_name": d.product.name,
+                "product_name": d.product.name if d.product else "?",
                 "due_date": serialize_ar_date(d.next_due_date),
             })
         
@@ -93,13 +98,22 @@ def get_calendar_alerts(
     latest_vax_ids = [row[0] for row in latest_vaccine_ids]
     
     if latest_vax_ids:
-        vaccines = db.query(Vaccine).filter(Vaccine.id.in_(latest_vax_ids)).all()
+        vaccines = (
+            db.query(Vaccine)
+            .options(
+                joinedload(Vaccine.vaccine_catalog),
+                joinedload(Vaccine.health_record).joinedload(HealthRecord.animal),
+            )
+            .filter(Vaccine.id.in_(latest_vax_ids))
+            .all()
+        )
         for v in vaccines:
+            animal = v.health_record.animal if v.health_record else None
             alerts.append({
                 "id": f"alert-vaccine-{v.id}",
-                "animal_name": v.health_record.animal.name,
+                "animal_name": animal.name if animal else "?",
                 "alert_type": "Vacunación",
-                "product_name": v.vaccine_catalog.name,
+                "product_name": v.vaccine_catalog.name if v.vaccine_catalog else "?",
                 "due_date": serialize_ar_date(v.next_due_date),
             })
 

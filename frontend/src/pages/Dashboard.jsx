@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import AnimalHistory from "./AnimalHistory";
 import AnimalProfileFacts from "../components/AnimalProfileFacts";
 import { SPECIES_INFO } from "../lib/animalProfile";
-import { API_BASE, apiUrl, mediaUrl } from '../lib/api';
+import { authFetch, mediaUrl } from '../lib/api';
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
@@ -13,11 +13,8 @@ export default function Dashboard() {
   const [selectedSpeciesId, setSelectedSpeciesId] = useState(null);
 
   const fetchData = () => {
-    fetch(apiUrl(`/dashboard?t=${Date.now()}`), {
-      headers: { 
-        "Authorization": `Bearer ${localStorage.getItem("token")}`,
-        "Cache-Control": "no-cache"
-      }
+    authFetch(`/dashboard?t=${Date.now()}`, {
+      headers: { "Cache-Control": "no-cache" },
     })
       .then(async (res) => {
         if (!res.ok) {
@@ -48,9 +45,7 @@ export default function Dashboard() {
   const fetchWeather = async () => {
     setLoadingWeather(true);
     try {
-      const res = await fetch(`${API_BASE}/dashboard/weather`, {
-        headers: { "Authorization": `Bearer ${localStorage.getItem("token")}` }
-      });
+      const res = await authFetch('/dashboard/weather');
       if (!res.ok) return;
       const d = await res.json();
       setWeatherData(d);
@@ -64,9 +59,8 @@ export default function Dashboard() {
 
   const resolveCriticalAlert = async (alertId) => {
     try {
-      await fetch(`${API_BASE}/dashboard/critical-alerts/${alertId}/resolve`, {
+      await authFetch(`/dashboard/critical-alerts/${alertId}/resolve`, {
         method: "PATCH",
-        headers: { "Authorization": `Bearer ${localStorage.getItem("token")}` }
       });
       fetchData();
     } catch (err) {

@@ -1,16 +1,14 @@
 import { useState, useRef, useEffect } from "react";
 import { redirectToLogin } from "../lib/auth";
-import { API_BASE, apiUrl, mediaUrl } from '../lib/api';
+import { API_BASE, authHeaders, authFetch } from '../lib/api';
+import { SPECIES_INFO } from '../lib/animalProfile';
+import {
+  countOfflineReports,
+  saveOfflineReport,
+  peekNextOfflineReport,
+  deleteOfflineReport,
+} from '../lib/offlineReports';
 import AnimalProfileFacts from './AnimalProfileFacts';
-
-const SPECIES_INFO = {
-  1: { name: "Perros", emoji: "🐶" },
-  2: { name: "Gatos", emoji: "🐱" },
-  3: { name: "Loros", emoji: "🦜" },
-  4: { name: "Conejos", emoji: "🐰" },
-  5: { name: "Tortugas", emoji: "🐢" },
-  6: { name: "Erizos", emoji: "🦔" }
-};
 
 const ROUTINE_EVENTS = ["Comida", "Agua", "Pis", "Caca"];
 const WEIGHT_EVENT = "Peso";
@@ -97,20 +95,18 @@ export default function VoiceRecorder({ onSave }) {
   
   const mediaRecorder = useRef(null);
   const audioChunks = useRef([]);
+  const offlineSyncKey = useRef(null);
 
   useEffect(() => {
     checkPending();
     window.addEventListener('online', checkPending);
     
-    fetch(apiUrl(`/animals?t=${Date.now()}`), {
-      headers: { 
-        "Authorization": `Bearer ${localStorage.getItem("token")}`,
-        "Cache-Control": "no-cache"
-      }
+    authFetch(`/animals?t=${Date.now()}`, {
+      headers: { "Cache-Control": "no-cache" },
     })
-      .then(res => res.json())
-      .then(data => setAnimals(data))
-      .catch(err => console.error("Error fetching animals:", err));
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('No se pudieron cargar animales'))))
+      .then((data) => setAnimals(Array.isArray(data) ? data : []))
+      .catch((err) => console.error("Error fetching animals:", err));
       
     return () => window.removeEventListener('online', checkPending);
   }, []);
@@ -208,9 +204,11 @@ export default function VoiceRecorder({ onSave }) {
       if (!navigator.onLine || error.message.includes("Failed to fetch") || error.message.includes("NetworkError")) {
         // Save offline
         try {
-          const { set } = await import('idb-keyval');
-          const key = `offline_report_${Date.now()}`;
-          await set(key, { animal_name: selectedAnimal.name, audioBlob });
+          await saveOfflineReport({
+            animal_name: selectedAnimal.name,
+            animal_id: selectedAnimal.id,
+            audioBlob,
+          });
           alert("Estás sin conexión o hubo un error de red. El reporte se ha guardado en el celular y podrás sincronizarlo luego.");
           checkPending();
           setSaveSuccess(true);
@@ -229,63 +227,72 @@ export default function VoiceRecorder({ onSave }) {
 
   const checkPending = async () => {
     try {
-      const { keys } = await import('idb-keyval');
-      const k = await keys();
-      const pending = k.filter(key => key.toString().startsWith('offline_report_')).length;
-      setPendingReports(pending);
+      setPendingReports(await countOfflineReports());
     } catch (err) {
       console.error("Error checking pending reports", err);
     }
   };
 
+  /** Analiza el primer offline y abre la pantalla de revisión (no confirma solo). */
   const syncOfflineReports = async () => {
     if (!navigator.onLine) {
       alert("Sigues sin conexión. Conéctate a una red primero.");
       return;
     }
-    
+    if (analysisResult || editableData) {
+      alert("Terminá de revisar el reporte abierto antes de sincronizar otro.");
+      return;
+    }
+
     setIsProcessing(true);
     try {
-      const { keys, get, del } = await import('idb-keyval');
-      const allKeys = await keys();
-      const offlineKeys = allKeys.filter(k => k.toString().startsWith('offline_report_'));
-      
-      let successCount = 0;
-      
-      for (const key of offlineKeys) {
-        const item = await get(key);
-        const formData = new FormData();
-        formData.append("audio_file", item.audioBlob, "reporte_offline.webm");
-        formData.append("animal_name", item.animal_name);
-        
+      const next = await peekNextOfflineReport();
+      if (!next) {
+        alert("No hay reportes pendientes.");
+        checkPending();
+        return;
+      }
+
+      const { key, item } = next;
+      const animal =
+        animals.find((a) => a.id === item.animal_id) ||
+        animals.find((a) => (a.name || "").toLowerCase() === (item.animal_name || "").toLowerCase()) ||
+        { id: item.animal_id, name: item.animal_name };
+
+      const formData = new FormData();
+      formData.append("audio_file", item.audioBlob, "reporte_offline.webm");
+      formData.append("animal_name", item.animal_name);
+
+      const response = await fetch(`${API_BASE}/reports/analyze-voice`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: formData,
+      });
+
+      if (!response.ok) {
+        let detail = "No se pudo analizar el reporte offline.";
         try {
-          const response = await fetch(`${API_BASE}/reports/analyze-and-confirm-batch`, {
-            method: "POST",
-            headers: { "Authorization": `Bearer ${localStorage.getItem("token")}` },
-            body: formData,
-          });
-          
-          if (response.ok) {
-            await del(key);
-            successCount++;
-          } else {
-            console.error(`Failed to sync ${key}`);
-          }
-        } catch (err) {
-          console.error(`Network error syncing ${key}`, err);
-        }
+          const body = await response.json();
+          if (body?.detail) detail = typeof body.detail === "string" ? body.detail : detail;
+        } catch (_) { /* ignore */ }
+        throw new Error(detail);
       }
-      
-      if (successCount > 0) {
-        alert(`¡Se sincronizaron ${successCount} reportes correctamente!`);
-      } else {
-        alert("No se pudo sincronizar ningún reporte. Revisa la conexión o contacta a soporte.");
-      }
-      
+
+      const data = await response.json();
+      offlineSyncKey.current = key;
+      setSelectedAnimal(animal);
+      if (animal?.species_id) setSelectedSpeciesId(animal.species_id);
+      setAnalysisResult(data);
+      setEditableData(ensureRoutineFields(data.extracted_data, item.animal_name));
+      setEditableTranscript(data.transcript);
+      setObservationDraft(data.transcript || "");
+      setCurrentStep(0);
+      setSaveSuccess(false);
+      alert("Reporte offline listo para revisar. Confirmá los datos y guardá.");
       checkPending();
-      if (onSave) onSave();
     } catch (err) {
       console.error("Error en sincronización", err);
+      alert(err.message || "No se pudo sincronizar el reporte.");
     } finally {
       setIsProcessing(false);
     }
@@ -337,6 +344,16 @@ export default function VoiceRecorder({ onSave }) {
           }
         }
 
+        if (offlineSyncKey.current) {
+          try {
+            await deleteOfflineReport(offlineSyncKey.current);
+          } catch (e) {
+            console.error("No se pudo borrar offline tras confirmar", e);
+          }
+          offlineSyncKey.current = null;
+          checkPending();
+        }
+
         setAnalysisResult(null);
         setEditableData(null);
         setAttachedMedia([]);
@@ -344,6 +361,8 @@ export default function VoiceRecorder({ onSave }) {
         setSelectedAnimal(null);
         if (mediaFailed) {
           alert("El reporte se guardó, pero falló la subida de fotos/videos. Revisá el historial.");
+        } else if ((await countOfflineReports()) > 0) {
+          alert("Guardado. Hay más reportes offline: tocá sincronizar para revisar el siguiente.");
         }
         if (onSave) onSave();
       } else {

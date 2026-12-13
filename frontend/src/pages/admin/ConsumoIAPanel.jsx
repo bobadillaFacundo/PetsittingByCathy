@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Cpu, RefreshCw, AlertCircle, Wallet } from 'lucide-react';
-import { API_BASE } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 
 function formatTokens(n) {
   const v = Number(n || 0);
@@ -31,15 +31,11 @@ export default function ConsumoIAPanel() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const token = localStorage.getItem('token');
-
   const fetchUsage = async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${API_BASE}/dashboard/ai-usage`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch('/dashboard/ai-usage');
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail || 'No se pudo cargar el consumo de IA');
