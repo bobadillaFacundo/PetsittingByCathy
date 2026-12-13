@@ -85,8 +85,11 @@ export default function GastosPanel() {
   const [saving, setSaving] = useState(false);
 
   const years = useMemo(() => {
-    const y = new Date().getFullYear();
-    return [y, y - 1, y - 2, y - 3];
+    const start = 2024;
+    const end = 2030;
+    const list = [];
+    for (let y = end; y >= start; y -= 1) list.push(y);
+    return list;
   }, []);
 
   const load = useCallback(async () => {
