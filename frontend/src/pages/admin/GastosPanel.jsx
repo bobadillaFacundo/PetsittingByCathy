@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Wallet,
   Plus,
@@ -427,91 +428,103 @@ export default function GastosPanel() {
         </div>
       </div>
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-              <h3 className="font-bold text-gray-800">{editingId ? 'Editar gasto' : 'Nuevo gasto'}</h3>
-              <button type="button" onClick={() => setModalOpen(false)} className="p-2 rounded-lg hover:bg-gray-100">
-                <X size={18} />
-              </button>
-            </div>
-            <form onSubmit={handleSave} className="p-5 space-y-4">
-              <label className="block text-sm">
-                <span className="text-xs font-bold text-gray-500">Fecha</span>
-                <input
-                  type="date"
-                  required
-                  className="pet-input w-full mt-1"
-                  value={form.date}
-                  onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="text-xs font-bold text-gray-500">Categoría</span>
-                <select
-                  required
-                  className="pet-input w-full mt-1"
-                  value={form.category}
-                  onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-                >
-                  {Object.entries(CATEGORY_LABELS).map(([id, label]) => (
-                    <option key={id} value={id}>{label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-sm">
-                <span className="text-xs font-bold text-gray-500">Monto</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  required
-                  className="pet-input w-full mt-1"
-                  value={form.amount}
-                  onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
-                  placeholder="0"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="text-xs font-bold text-gray-500">Mascota (opcional)</span>
-                <select
-                  className="pet-input w-full mt-1"
-                  value={form.animal_id}
-                  onChange={(e) => setForm((f) => ({ ...f, animal_id: e.target.value }))}
-                >
-                  <option value="">Ninguna / gasto general</option>
-                  {animals.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}{a.species?.name ? ` (${a.species.name})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-sm">
-                <span className="text-xs font-bold text-gray-500">
-                  Nota{form.category === 'otros' ? ' (recomendada)' : ''}
-                </span>
-                <textarea
-                  className="pet-input w-full mt-1 min-h-[80px]"
-                  value={form.notes}
-                  onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                  placeholder={form.category === 'otros' ? 'Detalle del gasto…' : 'Opcional'}
-                />
-              </label>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setModalOpen(false)} className="pet-btn pet-btn--ghost px-4 py-2">
-                  Cancelar
-                </button>
-                <button type="submit" disabled={saving} className="pet-btn pet-btn--primary px-4 py-2">
-                  <Save size={16} />
-                  {saving ? 'Guardando…' : 'Guardar'}
-                </button>
+      {modalOpen &&
+        createPortal(
+          <div
+            className="modal-overlay"
+            style={{ zIndex: 200 }}
+            onClick={() => setModalOpen(false)}
+            role="presentation"
+          >
+            <div className="modal-overlay-inner">
+              <div
+                className="modal-sheet max-w-md w-full bg-white rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 sticky top-0 bg-white z-10">
+                  <h3 className="font-bold text-gray-800">{editingId ? 'Editar gasto' : 'Nuevo gasto'}</h3>
+                  <button type="button" onClick={() => setModalOpen(false)} className="p-2 rounded-lg hover:bg-gray-100">
+                    <X size={18} />
+                  </button>
+                </div>
+                <form onSubmit={handleSave} className="p-5 space-y-4">
+                  <label className="block text-sm">
+                    <span className="text-xs font-bold text-gray-500">Fecha</span>
+                    <input
+                      type="date"
+                      required
+                      className="pet-input w-full mt-1"
+                      value={form.date}
+                      onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span className="text-xs font-bold text-gray-500">Categoría</span>
+                    <select
+                      required
+                      className="pet-input w-full mt-1"
+                      value={form.category}
+                      onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+                    >
+                      {Object.entries(CATEGORY_LABELS).map(([id, label]) => (
+                        <option key={id} value={id}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-sm">
+                    <span className="text-xs font-bold text-gray-500">Monto</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required
+                      className="pet-input w-full mt-1"
+                      value={form.amount}
+                      onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+                      placeholder="0"
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span className="text-xs font-bold text-gray-500">Mascota (opcional)</span>
+                    <select
+                      className="pet-input w-full mt-1"
+                      value={form.animal_id}
+                      onChange={(e) => setForm((f) => ({ ...f, animal_id: e.target.value }))}
+                    >
+                      <option value="">Ninguna / gasto general</option>
+                      {animals.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}{a.species?.name ? ` (${a.species.name})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-sm">
+                    <span className="text-xs font-bold text-gray-500">
+                      Nota{form.category === 'otros' ? ' (recomendada)' : ''}
+                    </span>
+                    <textarea
+                      className="pet-input w-full mt-1 min-h-[80px]"
+                      value={form.notes}
+                      onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+                      placeholder={form.category === 'otros' ? 'Detalle del gasto…' : 'Opcional'}
+                    />
+                  </label>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button type="button" onClick={() => setModalOpen(false)} className="pet-btn pet-btn--ghost px-4 py-2">
+                      Cancelar
+                    </button>
+                    <button type="submit" disabled={saving} className="pet-btn pet-btn--primary px-4 py-2">
+                      <Save size={16} />
+                      {saving ? 'Guardando…' : 'Guardar'}
+                    </button>
+                  </div>
+                </form>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
