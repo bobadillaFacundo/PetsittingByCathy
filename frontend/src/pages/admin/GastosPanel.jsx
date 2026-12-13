@@ -30,7 +30,8 @@ const CATEGORY_LABELS = {
   comida: 'Comida',
   agua: 'Agua',
   luz: 'Luz',
-  corta_pasto: 'Cortar pasto / arreglos',
+  corta_pasto: 'Cortar pasto',
+  arreglos: 'Arreglos',
   otros: 'Otros',
 };
 
@@ -41,6 +42,7 @@ const CATEGORY_COLORS = {
   agua: '#06b6d4',
   luz: '#eab308',
   corta_pasto: '#22c55e',
+  arreglos: '#a855f7',
   otros: '#94a3b8',
 };
 
@@ -224,7 +226,7 @@ export default function GastosPanel() {
           <div className="min-w-0">
             <h2 className="text-xl font-bold text-gray-800">Gastos</h2>
             <p className="text-sm text-gray-500 font-medium mt-1">
-              Desparasitación, vet, comida, servicios, pasto y otros — perros y gatos.
+              Desparasitación, vet, comida, servicios, pasto, arreglos y otros — perros y gatos.
             </p>
           </div>
         </div>

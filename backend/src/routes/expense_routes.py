@@ -76,7 +76,8 @@ def list_categories(current_admin: User = Depends(get_current_admin)):
         "comida": "Comida",
         "agua": "Agua",
         "luz": "Luz",
-        "corta_pasto": "Cortar pasto / arreglos",
+        "corta_pasto": "Cortar pasto",
+        "arreglos": "Arreglos",
         "otros": "Otros",
     }
     return [{"id": c, "label": labels[c]} for c in EXPENSE_CATEGORIES]

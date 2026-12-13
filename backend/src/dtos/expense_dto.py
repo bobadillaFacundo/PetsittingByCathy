@@ -11,6 +11,7 @@ EXPENSE_CATEGORIES = (
     "agua",
     "luz",
     "corta_pasto",
+    "arreglos",
     "otros",
 )
 
