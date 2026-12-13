@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 import os
 import traceback
 from src.timezone_ar import force_process_timezone
-from src.routes import animal_routes, report_routes, chat_routes, dashboard_routes, auth_routes, catalog_routes, user_routes, reservation_routes, calendar_routes
+from src.routes import animal_routes, report_routes, chat_routes, dashboard_routes, auth_routes, catalog_routes, user_routes, reservation_routes, calendar_routes, expense_routes
 
 force_process_timezone()
 
@@ -117,6 +117,7 @@ app.include_router(catalog_routes.router)
 app.include_router(user_routes.router)
 app.include_router(reservation_routes.router)
 app.include_router(calendar_routes.router)
+app.include_router(expense_routes.router)
 
 uploads_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
 os.makedirs(uploads_dir, exist_ok=True)

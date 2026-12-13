@@ -490,3 +490,21 @@ class AiUsageLog(Base):
     total_tokens = Column(Integer, default=0, nullable=False)
     duration_ms = Column(Integer, nullable=True)  # latencia de la llamada (STT/NLP)
     created_at = Column(DateTime, default=now_ar, nullable=False, index=True)
+
+
+# ----------------- GASTOS (admin) ----------------- #
+
+class Expense(Base):
+    """Gastos operativos del petsitting (solo admin)."""
+    __tablename__ = "expenses"
+    id = Column(Integer, primary_key=True, index=True)
+    date = Column(Date, nullable=False, index=True)
+    category = Column(String, nullable=False, index=True)
+    amount = Column(Float, nullable=False)
+    notes = Column(Text, nullable=True)
+    animal_id = Column(Integer, ForeignKey("animals.id"), nullable=True, index=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=now_ar, nullable=False)
+
+    animal = relationship("Animal")
+    creator = relationship("User")
