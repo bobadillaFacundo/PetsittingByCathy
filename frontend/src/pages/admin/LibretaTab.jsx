@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Plus, Shield, ShieldAlert, CheckCircle, Camera, ScanLine, Link as LinkIcon, Trash2, ListPlus, Save } from 'lucide-react';
-import { API_BASE, apiUrl, mediaUrl } from '../../lib/api';
+import { apiUrl, authFetch, authHeaders, mediaUrl } from '../../lib/api';
 
 const SCAN_ERROR_MSG = 'Error. Intentá más tarde.';
 
@@ -55,7 +55,7 @@ const newPendingRow = (data = {}) => ({
   vaccine_name: data.vaccine_name || '',
 });
 
-export default function LibretaTab({ animalId, token }) {
+export default function LibretaTab({ animalId }) {
   const [vaccines, setVaccines] = useState([]);
   const [catalogs, setCatalogs] = useState([]);
   const [veterinarians, setVeterinarians] = useState([]);
@@ -70,9 +70,9 @@ export default function LibretaTab({ animalId, token }) {
   const fetchData = async () => {
     try {
       const [resVac, resCat, resVet] = await Promise.all([
-        fetch(`${API_BASE}/animals/${animalId}/vaccines`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_BASE}/animals/catalogs/vaccines`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_BASE}/animals/veterinarians`, { headers: { Authorization: `Bearer ${token}` } }),
+        authFetch(`/animals/${animalId}/vaccines`),
+        authFetch('/animals/catalogs/vaccines'),
+        authFetch('/animals/veterinarians'),
       ]);
       if (resVac.ok) setVaccines(await resVac.json());
       if (resCat.ok) setCatalogs(await resCat.json());
@@ -124,7 +124,7 @@ export default function LibretaTab({ animalId, token }) {
     formData.append('file', uploadFile);
     return fetch(apiUrl(`/animals/${animalId}/vaccines/scan`), {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: authHeaders(),
       body: formData,
     });
   };
@@ -209,18 +209,13 @@ export default function LibretaTab({ animalId, token }) {
         const formData = new FormData();
         formData.append('file', selectedFile);
         formData.append('vaccines', JSON.stringify(payload));
-        res = await fetch(`${API_BASE}/animals/${animalId}/vaccines/bulk-with-document`, {
+        res = await authFetch(`/animals/${animalId}/vaccines/bulk-with-document`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
           body: formData,
         });
       } else {
-        res = await fetch(`${API_BASE}/animals/${animalId}/vaccines/bulk`, {
+        res = await authFetch(`/animals/${animalId}/vaccines/bulk`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
           body: JSON.stringify({ vaccines: payload }),
         });
       }
@@ -247,9 +242,8 @@ export default function LibretaTab({ animalId, token }) {
   const handleDelete = async (id) => {
     if (!window.confirm('¿Seguro que quieres eliminar esta vacuna?')) return;
     try {
-      const res = await fetch(`${API_BASE}/animals/${animalId}/vaccines/${id}`, {
+      const res = await authFetch(`/animals/${animalId}/vaccines/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) fetchData();
       else alert('Error al eliminar la vacuna');

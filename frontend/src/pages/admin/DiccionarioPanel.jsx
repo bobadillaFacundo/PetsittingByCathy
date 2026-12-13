@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   BookOpen, RefreshCw, AlertCircle, Plus, X, Save, Pencil,
 } from 'lucide-react';
-import { API_BASE } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 
 const PREVIEW_COUNT = 4;
 
@@ -20,16 +20,13 @@ export default function DiccionarioPanel() {
   const [feedback, setFeedback] = useState('');
   const [modalError, setModalError] = useState('');
 
-  const token = localStorage.getItem('token');
   const activeTag = dictionary.find((t) => t.id === activeTagId) || null;
 
   const fetchDictionary = async () => {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(`${API_BASE}/dashboard/dictionary`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch('/dashboard/dictionary');
       if (!res.ok) throw new Error('Error al cargar el diccionario');
       const data = await res.json();
       setDictionary(data);
@@ -118,12 +115,8 @@ export default function DiccionarioPanel() {
     setSaving(true);
     setModalError('');
     try {
-      const res = await fetch(`${API_BASE}/catalogs/tagsets/${activeTag.id}`, {
+      const res = await authFetch(`/catalogs/tagsets/${activeTag.id}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify({ variants: draftWords.join(', ') }),
       });
       if (!res.ok) {

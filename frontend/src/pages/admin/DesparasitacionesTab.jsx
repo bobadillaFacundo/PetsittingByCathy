@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Plus, Trash2, Syringe, Camera, ScanLine } from 'lucide-react';
-import { API_BASE, apiUrl } from '../../lib/api';
+import { apiUrl, authFetch, authHeaders } from '../../lib/api';
 import { AR_TIMEZONE } from '../../lib/datetimeAr';
 
 const SCAN_ERROR_MSG = 'Error. Intentá más tarde.';
@@ -119,7 +119,7 @@ async function prepareScanFile(file) {
 
 const emptyDewormingForm = () => ({ date: '', product_id: '', next_due_date: '' });
 
-export default function DesparasitacionesTab({ animalId, token }) {
+export default function DesparasitacionesTab({ animalId }) {
   const [internas, setInternas] = useState([]);
   const [externas, setExternas] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -134,9 +134,9 @@ export default function DesparasitacionesTab({ animalId, token }) {
   const fetchData = async () => {
     try {
       const [resInt, resExt, resCat] = await Promise.all([
-        fetch(`${API_BASE}/animals/${animalId}/internal_dewormings`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_BASE}/animals/${animalId}/external_dewormings`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_BASE}/animals/catalogs/products`, { headers: { Authorization: `Bearer ${token}` } }),
+        authFetch(`/animals/${animalId}/internal_dewormings`),
+        authFetch(`/animals/${animalId}/external_dewormings`),
+        authFetch('/animals/catalogs/products'),
       ]);
       if (resInt.ok) setInternas(await resInt.json());
       if (resExt.ok) setExternas(await resExt.json());
@@ -201,7 +201,7 @@ export default function DesparasitacionesTab({ animalId, token }) {
     formData.append('file', uploadFile);
     return fetch(apiUrl(`/animals/${animalId}/dewormings/scan`), {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: authHeaders(),
       body: formData,
     });
   };
@@ -253,8 +253,8 @@ export default function DesparasitacionesTab({ animalId, token }) {
   const handleAdd = async (type, data, setter) => {
     if (!data.product_id) return alert('Debes seleccionar un producto.');
     const url = type === 'interna'
-      ? `${API_BASE}/animals/${animalId}/internal_dewormings`
-      : `${API_BASE}/animals/${animalId}/external_dewormings`;
+      ? `/animals/${animalId}/internal_dewormings`
+      : `/animals/${animalId}/external_dewormings`;
 
     const payload = {
       product_id: Number(data.product_id),
@@ -263,12 +263,8 @@ export default function DesparasitacionesTab({ animalId, token }) {
     };
 
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify(payload),
       });
       if (res.ok) {
@@ -289,12 +285,11 @@ export default function DesparasitacionesTab({ animalId, token }) {
   const handleDelete = async (type, id, productName) => {
     if (!window.confirm(`¿Eliminar la desparasitación "${productName}"?`)) return;
     const url = type === 'interna'
-      ? `${API_BASE}/animals/${animalId}/internal_dewormings/${id}`
-      : `${API_BASE}/animals/${animalId}/external_dewormings/${id}`;
+      ? `/animals/${animalId}/internal_dewormings/${id}`
+      : `/animals/${animalId}/external_dewormings/${id}`;
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         fetchData();

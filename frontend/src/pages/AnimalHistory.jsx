@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { API_BASE, mediaUrl } from '../lib/api';
+import { apiUrl, authFetch, authHeaders, mediaUrl } from '../lib/api';
 import {
   resolveEventColor,
   getEventColorClasses,
@@ -29,7 +29,7 @@ export default function AnimalHistory({ animalId = null, days = null, limit = 40
   const [expandedPhoto, setExpandedPhoto] = useState(null);
   const [expandedVideo, setExpandedVideo] = useState(null);
 
-  const mediaSrc = (url) => (url?.startsWith('http') ? url : `${API_BASE}${url}`);
+  const mediaSrc = (url) => mediaUrl(url);
 
   const fetchHistory = useCallback(() => {
     if (!animalId) {
@@ -43,13 +43,11 @@ export default function AnimalHistory({ animalId = null, days = null, limit = 40
     if (days != null && Number(days) > 0) params.set('days', String(days));
     if (limit != null) params.set('limit', String(limit));
     const qs = params.toString();
-    const historyUrl = `${API_BASE}/animals/${animalId}/history${qs ? `?${qs}` : ''}`;
-
-    const headers = { Authorization: `Bearer ${localStorage.getItem("token")}` };
-    const historyPromise = fetch(historyUrl, { headers });
+    const historyPath = `/animals/${animalId}/history${qs ? `?${qs}` : ''}`;
+    const historyPromise = authFetch(historyPath);
     const rulesPromise = cachedColorRules
       ? Promise.resolve(null)
-      : fetch(`${API_BASE}/catalogs/color-rules`, { headers });
+      : authFetch('/catalogs/color-rules');
 
     Promise.all([historyPromise, rulesPromise])
     .then(async ([histRes, rulesRes]) => {
@@ -81,9 +79,10 @@ export default function AnimalHistory({ animalId = null, days = null, limit = 40
   const downloadPDF = async (range) => {
     setExportingPDF(true);
     try {
-      const res = await fetch(`${API_BASE}/reports/export-pdf/${animalId}?range=${range}`, {
-        headers: { "Authorization": `Bearer ${localStorage.getItem("token")}` }
-      });
+      const res = await fetch(
+        apiUrl(`/reports/export-pdf/${animalId}?range=${range}`),
+        { headers: authHeaders() },
+      );
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
         const detail = errBody.detail;
@@ -124,12 +123,8 @@ export default function AnimalHistory({ animalId = null, days = null, limit = 40
     if (!editingReport) return;
     setSavingEdit(true);
     try {
-      const res = await fetch(`${API_BASE}/reports/${editingReport}/edit`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${localStorage.getItem("token")}`
-        },
+      const res = await authFetch(`/reports/${editingReport}/edit`, {
+        method: 'PUT',
         body: JSON.stringify({ transcript: editTranscript }),
       });
       if (!res.ok) throw new Error("Error al guardar");
@@ -148,9 +143,8 @@ export default function AnimalHistory({ animalId = null, days = null, limit = 40
     const when = new Date(report.created_at).toLocaleString('es-AR');
     if (!window.confirm(`¿Eliminar definitivamente este reporte del ${when}?\n\nEsta acción no se puede deshacer.`)) return;
     try {
-      const res = await fetch(`${API_BASE}/reports/${report.id}`, {
-        method: "DELETE",
-        headers: { "Authorization": `Bearer ${localStorage.getItem("token")}` },
+      const res = await authFetch(`/reports/${report.id}`, {
+        method: 'DELETE',
       });
       if (!res.ok) throw new Error("Error al eliminar");
       if (editingReport === report.id) {

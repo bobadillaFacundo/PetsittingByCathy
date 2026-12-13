@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Plus, FileText, Link as LinkIcon, Trash2 } from 'lucide-react';
-import { API_BASE, mediaUrl } from '../../lib/api';
+import { authFetch, mediaUrl } from '../../lib/api';
 
-export default function LaboratoriosTab({ animalId, token }) {
+export default function LaboratoriosTab({ animalId }) {
   const [labs, setLabs] = useState([]);
   const [catalogs, setCatalogs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -12,14 +12,10 @@ export default function LaboratoriosTab({ animalId, token }) {
 
   const fetchLabs = async () => {
     try {
-      const resLabs = await fetch(`${API_BASE}/animals/${animalId}/lab_results`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const resLabs = await authFetch(`/animals/${animalId}/lab_results`);
       if (resLabs.ok) setLabs(await resLabs.json());
 
-      const resCat = await fetch(`${API_BASE}/animals/catalogs/laboratories`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const resCat = await authFetch('/animals/catalogs/laboratories');
       if (resCat.ok) setCatalogs(await resCat.json());
     } catch (err) {
       console.error(err);
@@ -45,12 +41,9 @@ export default function LaboratoriosTab({ animalId, token }) {
 
     setUploading(true);
     try {
-      const res = await fetch(`${API_BASE}/animals/${animalId}/lab_results/upload?${params}`, {
+      const res = await authFetch(`/animals/${animalId}/lab_results/upload?${params}`, {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
-        body: formData
+        body: formData,
       });
       if (res.ok) {
         const data = await res.json();
@@ -77,9 +70,8 @@ export default function LaboratoriosTab({ animalId, token }) {
   const handleDelete = async (id) => {
     if (!window.confirm("¿Seguro que quieres eliminar este estudio?")) return;
     try {
-      const res = await fetch(`${API_BASE}/animals/${animalId}/lab_results/${id}`, {
+      const res = await authFetch(`/animals/${animalId}/lab_results/${id}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
         fetchLabs();
@@ -175,7 +167,7 @@ export default function LaboratoriosTab({ animalId, token }) {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <a
-                    href={lab.document_url.startsWith('http') ? lab.document_url : `${API_BASE}${lab.document_url}`}
+                    href={mediaUrl(lab.document_url)}
                     target="_blank"
                     rel="noreferrer"
                     className="text-blue-600 bg-blue-50 hover:bg-blue-100 p-2 rounded-lg flex items-center gap-2 text-sm font-medium transition-colors"

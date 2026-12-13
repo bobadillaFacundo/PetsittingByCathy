@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Edit2, Trash2, X } from 'lucide-react';
+import { authFetch } from '../../lib/api';
 
 export default function CatalogCRUD({ title, endpoint, columns, formFields, hideCreate, hideDelete, canDeleteItem }) {
   const [items, setItems] = useState([]);
@@ -8,13 +9,9 @@ export default function CatalogCRUD({ title, endpoint, columns, formFields, hide
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({});
-  const token = localStorage.getItem('token');
-
   const fetchItems = async () => {
     try {
-      const res = await fetch(endpoint, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await authFetch(endpoint);
       if (res.ok) setItems(await res.json());
     } catch (err) {
       console.error(err);
@@ -65,13 +62,9 @@ export default function CatalogCRUD({ title, endpoint, columns, formFields, hide
     });
 
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         setIsModalOpen(false);
@@ -94,9 +87,8 @@ export default function CatalogCRUD({ title, endpoint, columns, formFields, hide
   const handleDelete = async (id, name) => {
     if (window.confirm(`¿Eliminar ${name}?`)) {
       try {
-        const res = await fetch(`${endpoint}/${id}`, {
+        const res = await authFetch(`${endpoint}/${id}`, {
           method: 'DELETE',
-          headers: { 'Authorization': `Bearer ${token}` }
         });
         if (res.ok) {
           fetchItems();

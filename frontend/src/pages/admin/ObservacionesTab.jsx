@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Plus, Trash2, Camera, Video, ImagePlus } from 'lucide-react';
-import { API_BASE, mediaUrl } from '../../lib/api';
+import { authFetch, mediaUrl } from '../../lib/api';
 
 function MediaPreview({ att }) {
   const src = mediaUrl(att.file_url);
@@ -22,7 +22,7 @@ function MediaPreview({ att }) {
   );
 }
 
-export default function ObservacionesTab({ animalId, token }) {
+export default function ObservacionesTab({ animalId }) {
   const [observations, setObservations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -34,9 +34,7 @@ export default function ObservacionesTab({ animalId, token }) {
 
   const fetchObservations = async () => {
     try {
-      const res = await fetch(`${API_BASE}/animals/${animalId}/observations`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch(`/animals/${animalId}/observations`);
       if (res.ok) setObservations(await res.json());
     } catch (err) {
       console.error(err);
@@ -70,12 +68,8 @@ export default function ObservacionesTab({ animalId, token }) {
 
     setUploading(true);
     try {
-      const res = await fetch(`${API_BASE}/animals/${animalId}/observations`, {
+      const res = await authFetch(`/animals/${animalId}/observations`, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({ observation: trimmed || '(sin texto)' }),
       });
       if (!res.ok) {
@@ -87,13 +81,12 @@ export default function ObservacionesTab({ animalId, token }) {
       if (pendingFiles.length > 0) {
         const formData = new FormData();
         pendingFiles.forEach((f) => formData.append('files', f));
-        const mediaRes = await fetch(
-          `${API_BASE}/animals/${animalId}/observations/${created.id}/media`,
+        const mediaRes = await authFetch(
+          `/animals/${animalId}/observations/${created.id}/media`,
           {
             method: 'POST',
-            headers: { Authorization: `Bearer ${token}` },
             body: formData,
-          }
+          },
         );
         if (!mediaRes.ok) {
           const err = await mediaRes.json().catch(() => ({}));
@@ -115,9 +108,8 @@ export default function ObservacionesTab({ animalId, token }) {
   const handleDelete = async (id) => {
     if (!window.confirm('¿Eliminar esta observación y sus archivos?')) return;
     try {
-      const res = await fetch(`${API_BASE}/animals/${animalId}/observations/${id}`, {
+      const res = await authFetch(`/animals/${animalId}/observations/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) fetchObservations();
       else alert('Error al eliminar');

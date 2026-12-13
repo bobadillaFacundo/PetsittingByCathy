@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Save, RefreshCw, Palette } from 'lucide-react';
-import { API_BASE, mediaUrl } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 
 export default function ColoresPanel() {
   const [rules, setRules] = useState([]);
@@ -10,9 +10,7 @@ export default function ColoresPanel() {
   const fetchRules = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/catalogs/color-rules`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
-      });
+      const res = await authFetch('/catalogs/color-rules');
       if (res.ok) {
         const data = await res.json();
         setRules(data);
@@ -31,23 +29,16 @@ export default function ColoresPanel() {
   const handleUpdate = async (id, newKeywords) => {
     setSavingId(id);
     try {
-      const res = await fetch(`${API_BASE}/catalogs/color-rules/${id}`, {
+      const res = await authFetch(`/catalogs/color-rules/${id}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        },
-        body: JSON.stringify({ keywords: newKeywords })
+        body: JSON.stringify({ keywords: newKeywords }),
       });
       if (res.ok) {
         setRules(rules.map(r => r.id === id ? { ...r, keywords: newKeywords } : r));
         
         // Recalcular alertas
         try {
-          await fetch(`${API_BASE}/reports/recalculate-alerts`, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
-          });
+          await authFetch('/reports/recalculate-alerts', { method: 'POST' });
         } catch (e) {
           console.error("Error al recalcular alertas", e);
         }

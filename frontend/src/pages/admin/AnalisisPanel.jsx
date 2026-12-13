@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Activity, Play, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { API_BASE, apiUrl, mediaUrl } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 
 const SPECIES_INFO = {
   1: { name: "Perros", emoji: "🐶" },
@@ -17,8 +17,6 @@ export default function AnalisisPanel() {
   const [analyses, setAnalyses] = useState({}); // { animal_id: { loading: boolean, data: string, error: string } }
   const [selectedSpeciesId, setSelectedSpeciesId] = useState(null);
   
-  const token = localStorage.getItem('token');
-
   useEffect(() => {
     fetchAnimals();
   }, []);
@@ -26,9 +24,7 @@ export default function AnalisisPanel() {
   const fetchAnimals = async () => {
     try {
       setLoadingAnimals(true);
-      const res = await fetch(apiUrl('/animals'), {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await authFetch('/animals');
       if (!res.ok) throw new Error();
       const data = await res.json();
       const activeAnimals = data.filter(a => a.is_active);
@@ -48,9 +44,7 @@ export default function AnalisisPanel() {
     }));
 
     try {
-      const res = await fetch(`${API_BASE}/animals/${animalId}/evolution-analysis`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await authFetch(`/animals/${animalId}/evolution-analysis`);
       if (!res.ok) throw new Error();
       const data = await res.json();
       setAnalyses(prev => ({

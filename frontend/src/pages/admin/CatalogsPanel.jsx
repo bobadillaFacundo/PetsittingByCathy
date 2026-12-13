@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import CatalogCRUD from './CatalogCRUD';
-import { API_BASE, mediaUrl } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 
 export default function CatalogsPanel() {
   const [activeCatalog, setActiveCatalog] = useState('species');
@@ -8,9 +8,7 @@ export default function CatalogsPanel() {
 
   // Fetch species only for the breeds dropdown
   useEffect(() => {
-    fetch(`${API_BASE}/catalogs/species`, {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
-    })
+    authFetch('/catalogs/species')
       .then(res => res.json())
       .then(data => setSpeciesList(Array.isArray(data) ? data : []))
       .catch(err => console.error(err));
@@ -53,7 +51,7 @@ export default function CatalogsPanel() {
         {activeCatalog === 'species' && (
           <CatalogCRUD
             title="Especies"
-            endpoint={`${API_BASE}/catalogs/species`}
+            endpoint="/catalogs/species"
             columns={[{ key: 'name', label: 'Nombre' }]}
             formFields={[{ key: 'name', label: 'Nombre de Especie', required: true }]}
           />
@@ -62,7 +60,7 @@ export default function CatalogsPanel() {
         {activeCatalog === 'breeds' && (
           <CatalogCRUD
             title="Razas"
-            endpoint={`${API_BASE}/catalogs/breeds`}
+            endpoint="/catalogs/breeds"
             columns={[
               { key: 'name', label: 'Nombre' },
               { key: 'species_id', label: 'Especie', render: (val) => {
@@ -80,7 +78,7 @@ export default function CatalogsPanel() {
         {activeCatalog === 'laboratories' && (
           <CatalogCRUD
             title="Catálogo de Laboratorios"
-            endpoint={`${API_BASE}/catalogs/laboratories`}
+            endpoint="/catalogs/laboratories"
             columns={[{ key: 'name', label: 'Nombre' }]}
             formFields={[{ key: 'name', label: 'Nombre del Estudio', required: true }]}
           />
@@ -89,7 +87,7 @@ export default function CatalogsPanel() {
         {activeCatalog === 'vaccines' && (
           <CatalogCRUD
             title="Catálogo de Vacunas"
-            endpoint={`${API_BASE}/catalogs/vaccines`}
+            endpoint="/catalogs/vaccines"
             columns={[{ key: 'name', label: 'Nombre' }]}
             formFields={[{ key: 'name', label: 'Nombre de Vacuna', required: true }]}
           />
@@ -98,7 +96,7 @@ export default function CatalogsPanel() {
         {activeCatalog === 'products' && (
           <CatalogCRUD
             title="Productos Veterinarios"
-            endpoint={`${API_BASE}/catalogs/products`}
+            endpoint="/catalogs/products"
             columns={[
               { key: 'name', label: 'Nombre' },
               { key: 'type', label: 'Tipo' }
@@ -116,7 +114,7 @@ export default function CatalogsPanel() {
         {activeCatalog === 'veterinarians' && (
           <CatalogCRUD
             title="Veterinarios"
-            endpoint={`${API_BASE}/catalogs/veterinarians`}
+            endpoint="/catalogs/veterinarians"
             columns={[
               { key: 'name', label: 'Nombre' },
               { key: 'phone', label: 'Teléfono' },
@@ -133,7 +131,7 @@ export default function CatalogsPanel() {
         {activeCatalog === 'tagsets' && (
           <CatalogCRUD
             title="Diccionarios IA (TagSets)"
-            endpoint={`${API_BASE}/catalogs/tagsets`}
+            endpoint="/catalogs/tagsets"
             columns={[
               { key: 'name', label: 'Conjunto' },
               { key: 'variants_text', label: 'Variantes / Palabras clave' }

@@ -1,12 +1,11 @@
 import { useState, useEffect } from 'react';
 import { Trash2, Pencil, Plus, Check } from 'lucide-react';
-import { API_BASE, mediaUrl } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 
 export default function MedicacionTab({ animalId }) {
   const [medications, setMedications] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(null);
-  const token = localStorage.getItem('token');
 
   const todayIso = () => {
     const d = new Date();
@@ -37,9 +36,7 @@ export default function MedicacionTab({ animalId }) {
   const fetchMedications = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/animals/${animalId}/medications`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await authFetch(`/animals/${animalId}/medications`);
       if (res.ok) {
         setMedications(await res.json());
       }
@@ -69,17 +66,13 @@ export default function MedicacionTab({ animalId }) {
 
     try {
       const url = isEditing
-        ? `${API_BASE}/animals/${animalId}/medications/${isEditing}`
-        : `${API_BASE}/animals/${animalId}/medications`;
+        ? `/animals/${animalId}/medications/${isEditing}`
+        : `/animals/${animalId}/medications`;
       const method = isEditing ? 'PUT' : 'POST';
 
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
@@ -99,9 +92,8 @@ export default function MedicacionTab({ animalId }) {
   const handleDelete = async (id) => {
     if (!window.confirm("¿Eliminar esta medicación?")) return;
     try {
-      const res = await fetch(`${API_BASE}/animals/${animalId}/medications/${id}`, {
+      const res = await authFetch(`/animals/${animalId}/medications/${id}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) fetchMedications();
     } catch (err) {

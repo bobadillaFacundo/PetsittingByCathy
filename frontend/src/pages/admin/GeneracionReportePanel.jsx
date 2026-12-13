@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClipboardList, Download, Loader2, Sparkles } from 'lucide-react';
-import { API_BASE, apiUrl } from '../../lib/api';
+import { apiUrl, authFetch, authHeaders } from '../../lib/api';
 
 export default function GeneracionReportePanel() {
   const [animals, setAnimals] = useState([]);
@@ -11,8 +11,6 @@ export default function GeneracionReportePanel() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
 
-  const token = localStorage.getItem('token');
-
   useEffect(() => {
     fetchAnimals();
   }, []);
@@ -21,9 +19,7 @@ export default function GeneracionReportePanel() {
     try {
       setLoadingAnimals(true);
       // Estadías de guardería = mascotas internas (is_daycare=false)
-      const res = await fetch(apiUrl('/animals?is_daycare=false'), {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch('/animals?is_daycare=false');
       if (!res.ok) throw new Error('No se pudieron cargar las mascotas');
       const data = await res.json();
       setAnimals((data || []).filter((a) => a.is_active));
@@ -41,9 +37,8 @@ export default function GeneracionReportePanel() {
     setError('');
     setResult(null);
     try {
-      const res = await fetch(
-        `${API_BASE}/reports/daycare-stay-report/${selectedAnimalId}?format=json`,
-        { headers: { Authorization: `Bearer ${token}` } }
+      const res = await authFetch(
+        `/reports/daycare-stay-report/${selectedAnimalId}?format=json`,
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -69,19 +64,18 @@ export default function GeneracionReportePanel() {
     try {
       // Usa el texto ya generado (sin volver a llamar a la IA) + logo por especie
       const res = await fetch(
-        `${API_BASE}/reports/daycare-stay-report/${selectedAnimalId}/pdf`,
+        apiUrl(`/reports/daycare-stay-report/${selectedAnimalId}/pdf`),
         {
           method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
+          headers: authHeaders({
             'Content-Type': 'application/json',
-          },
+          }),
           body: JSON.stringify({
             report: result.report,
             period_start: result.period_start,
             period_end: result.period_end,
           }),
-        }
+        },
       );
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));

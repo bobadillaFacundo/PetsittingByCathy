@@ -12,7 +12,7 @@ import {
   ComposedChart,
   Line,
 } from 'recharts';
-import { API_BASE, apiUrl, mediaUrl } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 import {
   resolveEventColor,
   getEventBadgeClasses,
@@ -60,9 +60,7 @@ export default function AuditoriaPanel() {
   const fetchWeather = async () => {
     setLoadingWeather(true);
     try {
-      const res = await fetch(`${API_BASE}/dashboard/weather`, {
-        headers: { "Authorization": `Bearer ${localStorage.getItem("token")}` }
-      });
+      const res = await authFetch('/dashboard/weather');
       const d = await res.json();
       setWeatherData(d);
     } catch (err) {
@@ -114,17 +112,9 @@ export default function AuditoriaPanel() {
     setIsLoading(true);
     try {
       const [reportsRes, animalsRes, rulesRes] = await Promise.all([
-        fetch(`${API_BASE}/reports/all?limit=300`, {
-          headers: {
-            "Authorization": `Bearer ${localStorage.getItem("token")}`
-          }
-        }),
-        fetch(apiUrl('/animals'), {
-          headers: { "Authorization": `Bearer ${localStorage.getItem("token")}` }
-        }),
-        fetch(`${API_BASE}/catalogs/color-rules`, {
-          headers: { "Authorization": `Bearer ${localStorage.getItem("token")}` }
-        })
+        authFetch('/reports/all?limit=300'),
+        authFetch('/animals'),
+        authFetch('/catalogs/color-rules'),
       ]);
 
       if (reportsRes.ok) {
@@ -183,9 +173,8 @@ export default function AuditoriaPanel() {
     const when = new Date(r.created_at).toLocaleString('es-AR');
     if (!window.confirm(`¿Eliminar definitivamente el reporte de ${r.animal_name} (${when})?\n\nSe borra de la base de datos. No se puede deshacer.`)) return;
     try {
-      const res = await fetch(`${API_BASE}/reports/${r.id}`, {
+      const res = await authFetch(`/reports/${r.id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
       if (!res.ok) throw new Error('Error al eliminar');
       setReports((prev) => prev.filter((x) => x.id !== r.id));

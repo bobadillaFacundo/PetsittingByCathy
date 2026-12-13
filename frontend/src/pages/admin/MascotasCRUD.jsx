@@ -7,98 +7,23 @@ import LibretaTab from './LibretaTab';
 import MedicacionTab from './MedicacionTab';
 import ObservacionesTab from './ObservacionesTab';
 import WeightHistoryList from '../../components/WeightHistoryList';
-import { redirectToLogin, getToken } from '../../lib/auth';
-import { API_BASE, apiUrl, mediaUrl } from '../../lib/api';
+import { redirectToLogin } from '../../lib/auth';
+import { mediaUrl, authFetch } from '../../lib/api';
 import {
-  CARE_OPTIONS,
   DOG_SOCIABILITY_OPTIONS,
   FAMILIAR_ANIMAL_OPTIONS,
   HOUSING_OPTIONS,
-  INTAKE_BOOL_DEFAULTS,
   TRAIT_OPTIONS,
-  careLabels,
   joinFamiliarList,
   parseFamiliarList,
 } from '../../lib/animalProfile';
-
-const SPECIES_INFO = {
-  1: { name: "Perros", emoji: "🐶" },
-  2: { name: "Gatos", emoji: "🐱" },
-  3: { name: "Loros", emoji: "🦜" },
-  4: { name: "Conejos", emoji: "🐰" },
-  5: { name: "Tortugas", emoji: "🐢" },
-  6: { name: "Erizos", emoji: "🦔" }
-};
-
-const emptyForm = (daycareOnly, speciesId = '') => ({
-  name: '',
-  species_id: speciesId,
-  breed_id: '',
-  sex: 'M',
-  is_castrated: false,
-  weight_kg: '',
-  is_active: true,
-  is_daycare: daycareOnly,
-  coat_color: '',
-  is_rescue: false,
-  age_years: '',
-  age_estimate_min: '',
-  age_estimate_max: '',
-  is_simil_breed: false,
-  is_blind: false,
-  is_deaf: false,
-  no_smell: false,
-  has_neurological: false,
-  has_involuntary_movements: false,
-  is_escapist: false,
-  has_attachment_issues: false,
-  dog_sociability: '',
-  needs_medication: false,
-  needs_diapers: false,
-  needs_isolation: false,
-  needs_muzzle: false,
-  has_special_diet: false,
-  care_notes: '',
-  housing_type: '',
-  ...INTAKE_BOOL_DEFAULTS,
-  lives_with_dogs_count: '',
-  familiar_with_animals: [],
-  fears: '',
-  destroys_what: '',
-  food_brand: '',
-  food_amount: '',
-  food_times_per_day: '',
-  special_diet_details: '',
-  intake_vaccines: '',
-  intake_medication: '',
-  allergies: '',
-  health_issues: '',
-  contact_name: '',
-  contact_phone: '',
-  contact_email: '',
-  contact_notes: '',
-  residence: ''
-});
-
-function formatAge(m) {
-  if (m.is_rescue) {
-    const min = m.age_estimate_min;
-    const max = m.age_estimate_max;
-    if (min != null && max != null) return `~${min}–${max} años`;
-    if (min != null) return `desde ~${min} años`;
-    if (max != null) return `hasta ~${max} años`;
-    return 'Edad estimada';
-  }
-  if (m.age_years != null && m.age_years !== '') return `${m.age_years} años`;
-  return null;
-}
-
-function traitLabels(m) {
-  return [
-    ...TRAIT_OPTIONS.filter((t) => m[t.key]).map((t) => t.label),
-    ...careLabels(m),
-  ];
-}
+import {
+  SPECIES_INFO,
+  emptyForm,
+  formatAge,
+  traitLabels,
+  CARE_OPTIONS,
+} from './mascotasHelpers';
 
 function CastrationBadge({ isCastrated }) {
   return isCastrated ? (
@@ -161,12 +86,6 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   const loadSeqRef = useRef(0);
   const fetchAbortRef = useRef(null);
 
-  const token = getToken();
-
-  const authHeaders = () => ({
-    Authorization: `Bearer ${getToken()}`,
-  });
-
   /** setFormData desde inputs del usuario: marca la ficha como editada (evita que el GET la pise). */
   const setFormField = (patch) => {
     formDirtyRef.current = true;
@@ -195,7 +114,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
       setWeightHistory([]);
       return;
     }
-    fetch(apiUrl(`/animals/${editingId}/weights`), { headers: authHeaders() })
+    authFetch(`/animals/${editingId}/weights`)
       .then((res) => (res.ok ? res.json() : []))
       .then((rows) => setWeightHistory(Array.isArray(rows) ? rows : []))
       .catch(() => setWeightHistory([]));
@@ -203,11 +122,8 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
 
   const fetchMascotas = async () => {
     try {
-      const res = await fetch(
-        apiUrl(`/animals?is_daycare=${daycareOnly}&include_inactive=true`),
-        {
-          headers: authHeaders(),
-        }
+      const res = await authFetch(
+        `/animals?is_daycare=${daycareOnly}&include_inactive=true`,
       );
       if (!res.ok) {
         if (res.status === 401) {
@@ -227,9 +143,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
 
   const fetchSpecies = async () => {
     try {
-      const res = await fetch(`${API_BASE}/animals/species`, {
-        headers: authHeaders(),
-      });
+      const res = await authFetch('/animals/species');
       if (!res.ok) {
         if (res.status === 401) {
           redirectToLogin();
@@ -246,9 +160,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
 
   const fetchBreeds = async () => {
     try {
-      const res = await fetch(`${API_BASE}/animals/breeds`, {
-        headers: authHeaders(),
-      });
+      const res = await authFetch('/animals/breeds');
       if (res.ok) {
         const data = await res.json();
         setBreedsList(Array.isArray(data) ? data : []);
@@ -333,8 +245,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
     const controller = new AbortController();
     fetchAbortRef.current = controller;
     try {
-      const res = await fetch(apiUrl(`/animals/${animalId}`), {
-        headers: authHeaders(),
+      const res = await authFetch(`/animals/${animalId}`, {
         signal: controller.signal,
       });
       if (!res.ok) return;
@@ -397,9 +308,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
     e.preventDefault();
     if (saving) return;
 
-    const url = editingId
-      ? apiUrl(`/animals/${editingId}`)
-      : apiUrl('/animals');
+    const path = editingId ? `/animals/${editingId}` : '/animals';
     const method = editingId ? 'PUT' : 'POST';
 
     const payload = { ...formData };
@@ -459,12 +368,8 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
 
     setSaving(true);
     try {
-      const res = await fetch(url, {
+      const res = await authFetch(path, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeaders(),
-        },
         body: JSON.stringify(payload),
       });
 
@@ -501,11 +406,8 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   const handleDelete = async (id, name) => {
     if (window.confirm(`¿Dar de baja a ${name}? Seguirá visible aquí para reactivar o ver su historial; no aparecerá en la guardia.`)) {
       try {
-        const res = await fetch(apiUrl(`/animals/${id}`), {
+        const res = await authFetch(`/animals/${id}`, {
           method: 'DELETE',
-          headers: {
-            ...authHeaders(),
-          }
         });
         if (res.ok) {
           fetchMascotas();
@@ -521,12 +423,8 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   const handleReactivate = async (id, name) => {
     if (!window.confirm(`¿Dar de alta de nuevo a ${name}? Volverá a aparecer en la guardia.`)) return;
     try {
-      const res = await fetch(apiUrl(`/animals/${id}`), {
+      const res = await authFetch(`/animals/${id}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeaders(),
-        },
         body: JSON.stringify({ is_active: true }),
       });
       if (res.ok) {
@@ -1379,19 +1277,19 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                   {editingId && (
                     <>
                       <div className="modal-tab-pane" hidden={modalTab !== 'libreta'}>
-                        <LibretaTab animalId={editingId} token={token} />
+                        <LibretaTab animalId={editingId} />
                       </div>
                       <div className="modal-tab-pane" hidden={modalTab !== 'deworming'}>
-                        <DesparasitacionesTab animalId={editingId} token={token} />
+                        <DesparasitacionesTab animalId={editingId} />
                       </div>
                       <div className="modal-tab-pane" hidden={modalTab !== 'labs'}>
-                        <LaboratoriosTab animalId={editingId} token={token} />
+                        <LaboratoriosTab animalId={editingId} />
                       </div>
                       <div className="modal-tab-pane" hidden={modalTab !== 'medicacion'}>
                         <MedicacionTab animalId={editingId} />
                       </div>
                       <div className="modal-tab-pane" hidden={modalTab !== 'observaciones'}>
-                        <ObservacionesTab animalId={editingId} token={token} />
+                        <ObservacionesTab animalId={editingId} />
                       </div>
                     </>
                   )}

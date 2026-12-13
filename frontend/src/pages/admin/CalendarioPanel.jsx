@@ -5,7 +5,7 @@ import { es } from 'date-fns/locale';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
 import { Plus, X, Calendar as CalendarIcon, Save, Trash2, Search } from 'lucide-react';
 import { parseApiDateTime, toApiDateTime, formatForInput, formatArDisplay, formatArRange, isAllDayAlert, AR_TIMEZONE } from '../../lib/datetimeAr';
-import { API_BASE, apiUrl, mediaUrl } from '../../lib/api';
+import { authFetch, mediaUrl } from '../../lib/api';
 import AgendaGroupedView from './AgendaGroupedView';
 
 const locales = {
@@ -241,16 +241,12 @@ export default function CalendarioPanel() {
     series_id: null,
   });
 
-  const token = localStorage.getItem('token');
-
   const role = localStorage.getItem('role');
   const isAdmin = role === 'admin';
 
   const fetchAnimals = async () => {
     try {
-      const res = await fetch(apiUrl('/animals'), {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await authFetch('/animals');
       if (res.ok) {
         const data = await res.json();
         setAnimals(data);
@@ -268,8 +264,8 @@ export default function CalendarioPanel() {
       const endStr = format(end, 'yyyy-MM-dd');
 
       const [resRes, resAlerts] = await Promise.all([
-        fetch(apiUrl('/reservations'), { headers: { 'Authorization': `Bearer ${token}` } }),
-        fetch(`${API_BASE}/calendar/alerts?start=${startStr}&end=${endStr}`, { headers: { 'Authorization': `Bearer ${token}` } })
+        authFetch('/reservations'),
+        authFetch(`/calendar/alerts?start=${startStr}&end=${endStr}`),
       ]);
 
       let calendarEvents = [];
@@ -312,7 +308,7 @@ export default function CalendarioPanel() {
     } catch (err) {
       console.error("Error fetching calendar data:", err);
     }
-  }, [token]);
+  }, []);
 
   const handleCalendarRangeChange = useCallback((range) => {
     // month view: Date[]; week/day: { start, end }
@@ -484,15 +480,9 @@ export default function CalendarioPanel() {
       const method = editingId ? "PUT" : "POST";
 
       const postOrPut = async (payload, id = null) => {
-        const url = id
-          ? `${API_BASE}/reservations/${id}`
-          : apiUrl('/reservations');
-        const res = await fetch(url, {
-          method: id ? "PUT" : "POST",
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-          },
+        const path = id ? `/reservations/${id}` : '/reservations';
+        const res = await authFetch(path, {
+          method: id ? 'PUT' : 'POST',
           body: JSON.stringify(payload),
         });
         if (!res.ok) {
@@ -567,9 +557,8 @@ export default function CalendarioPanel() {
           if (photosToUpload.length > 0) {
             const formDataObj = new FormData();
             photosToUpload.forEach(p => formDataObj.append('photos', p));
-            await fetch(`${API_BASE}/reservations/${savedData.id}/photos`, {
+            await authFetch(`/reservations/${savedData.id}/photos`, {
               method: 'POST',
-              headers: { 'Authorization': `Bearer ${token}` },
               body: formDataObj,
             });
           }
@@ -597,9 +586,8 @@ export default function CalendarioPanel() {
 
     try {
       const qs = scope === 'following' ? '?scope=following' : '';
-      const res = await fetch(`${API_BASE}/reservations/${editingId}${qs}`, {
-        method: "DELETE",
-        headers: { 'Authorization': `Bearer ${token}` }
+      const res = await authFetch(`/reservations/${editingId}${qs}`, {
+        method: 'DELETE',
       });
       
       if (res.ok) {
