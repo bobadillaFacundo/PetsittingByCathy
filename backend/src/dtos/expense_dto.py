@@ -5,7 +5,8 @@ from pydantic import BaseModel, Field
 
 
 EXPENSE_CATEGORIES = (
-    "desparasitacion",
+    "desparasitacion_interna",
+    "desparasitacion_externa",
     "veterinario",
     "comida",
     "agua",

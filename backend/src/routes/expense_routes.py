@@ -71,7 +71,8 @@ def _sum_for_month(db: Session, year: int, month: int) -> float:
 @router.get("/categories")
 def list_categories(current_admin: User = Depends(get_current_admin)):
     labels = {
-        "desparasitacion": "Desparasitación",
+        "desparasitacion_interna": "Desparasitación interna",
+        "desparasitacion_externa": "Desparasitación externa",
         "veterinario": "Veterinario",
         "comida": "Comida",
         "agua": "Agua",

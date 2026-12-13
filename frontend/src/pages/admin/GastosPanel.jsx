@@ -26,7 +26,9 @@ import {
 import { authFetch } from '../../lib/api';
 
 const CATEGORY_LABELS = {
-  desparasitacion: 'Desparasitación',
+  desparasitacion_interna: 'Desparasitación interna',
+  desparasitacion_externa: 'Desparasitación externa',
+  desparasitacion: 'Desparasitación (legado)',
   veterinario: 'Veterinario',
   comida: 'Comida',
   agua: 'Agua',
@@ -36,8 +38,21 @@ const CATEGORY_LABELS = {
   otros: 'Otros',
 };
 
+const CATEGORY_OPTIONS = [
+  'desparasitacion_interna',
+  'desparasitacion_externa',
+  'veterinario',
+  'comida',
+  'agua',
+  'luz',
+  'corta_pasto',
+  'arreglos',
+  'otros',
+];
+
 const CATEGORY_COLORS = {
-  desparasitacion: '#6366f1',
+  desparasitacion_interna: '#6366f1',
+  desparasitacion_externa: '#8b5cf6',
   veterinario: '#ef4444',
   comida: '#f59e0b',
   agua: '#06b6d4',
@@ -239,7 +254,7 @@ export default function GastosPanel() {
           <div className="min-w-0">
             <h2 className="text-xl font-bold text-gray-800">Gastos</h2>
             <p className="text-sm text-gray-500 font-medium mt-1">
-              Desparasitación, vet, comida, servicios, pasto, arreglos y otros — perros y gatos.
+              Desparasitación interna/externa, vet, comida, servicios, pasto, arreglos y otros.
             </p>
           </div>
         </div>
@@ -287,8 +302,8 @@ export default function GastosPanel() {
             onChange={(e) => setCategoryFilter(e.target.value)}
           >
             <option value="">Todas</option>
-            {Object.entries(CATEGORY_LABELS).map(([id, label]) => (
-              <option key={id} value={id}>{label}</option>
+            {CATEGORY_OPTIONS.map((id) => (
+              <option key={id} value={id}>{CATEGORY_LABELS[id]}</option>
             ))}
           </select>
         </label>
@@ -491,8 +506,8 @@ export default function GastosPanel() {
                     value={form.category}
                     onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
                   >
-                    {Object.entries(CATEGORY_LABELS).map(([id, label]) => (
-                      <option key={id} value={id}>{label}</option>
+                    {CATEGORY_OPTIONS.map((id) => (
+                      <option key={id} value={id}>{CATEGORY_LABELS[id]}</option>
                     ))}
                   </select>
                 </label>
