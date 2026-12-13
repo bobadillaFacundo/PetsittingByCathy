@@ -15,7 +15,7 @@ from src.dtos.reservation_dto import (
     ReservationResponse,
     reservation_to_response,
 )
-from src.auth import get_current_user
+from src.auth import get_current_user, get_current_admin
 from src.timezone_ar import to_ar_naive
 from src.services.recurrence import (
     MAX_OCCURRENCES,
@@ -162,7 +162,7 @@ def _db_error_detail(exc: SQLAlchemyError) -> str:
 def create_reservation(
     reservation: ReservationCreate,
     db: Session = Depends(get_db),
-    current_admin=Depends(get_current_user),
+    current_admin=Depends(get_current_admin),
 ):
     data = _normalize_reservation_payload(reservation.model_dump())
     _validate_reservation_data(db, data)
@@ -203,7 +203,7 @@ def create_reservation(
 
 
 @router.get("", response_model=List[ReservationResponse])
-def get_reservations(db: Session = Depends(get_db), current_admin=Depends(get_current_user)):
+def get_reservations(db: Session = Depends(get_db), current_admin=Depends(get_current_admin)):
     rows = _get_reservation_query(db).all()
     return [reservation_to_response(row) for row in rows]
 
@@ -213,7 +213,7 @@ def update_reservation(
     reservation_id: int,
     reservation_update: ReservationUpdate,
     db: Session = Depends(get_db),
-    current_admin=Depends(get_current_user),
+    current_admin=Depends(get_current_admin),
 ):
     db_reservation = db.query(Reservation).filter(Reservation.id == reservation_id).first()
     if not db_reservation:
@@ -254,7 +254,7 @@ def delete_reservation(
     reservation_id: int,
     scope: str = Query("one", description="one = solo esta; following = esta y las siguientes de la serie"),
     db: Session = Depends(get_db),
-    current_admin=Depends(get_current_user),
+    current_admin=Depends(get_current_admin),
 ):
     db_reservation = db.query(Reservation).filter(Reservation.id == reservation_id).first()
     if not db_reservation:
@@ -280,7 +280,7 @@ async def upload_reservation_photos(
     reservation_id: int,
     photos: List[UploadFile] = File(...),
     db: Session = Depends(get_db),
-    current_admin=Depends(get_current_user),
+    current_admin=Depends(get_current_admin),
 ):
     db_reservation = db.query(Reservation).filter(Reservation.id == reservation_id).first()
     if not db_reservation:

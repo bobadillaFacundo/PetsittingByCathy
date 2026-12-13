@@ -10,7 +10,7 @@ from src.database.session import get_db
 from src.models.models import Animal, Report, ReportEvent, EventType, CriticalAlert
 from src.dtos.animal_dto import AnimalResponse
 from src.services.report_helpers import resolve_critical_alert, format_critical_alert_message
-from src.auth import get_current_user
+from src.auth import get_current_user, get_current_admin
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -37,7 +37,7 @@ class DashboardResponse(BaseModel):
     critical_alerts: List[CriticalAlertDTO]
 
 @router.get("", response_model=DashboardResponse)
-def get_dashboard(db: Session = Depends(get_db)):
+def get_dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     from fastapi import HTTPException
     try:
         return _build_dashboard(db)
@@ -164,7 +164,7 @@ def _build_dashboard(db: Session) -> DashboardResponse:
     )
 
 @router.get("/weather")
-def get_weather_report(db: Session = Depends(get_db)):
+def get_weather_report(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     from src.services.audio_service import NLPService
 
     # Solo última semana (más rápido y relevante para el tablero)
@@ -198,28 +198,31 @@ def get_weather_report(db: Session = Depends(get_db)):
         })
 
     result = NLPService.generate_global_weather_report(reports_data)
-    
-    # Enriquecer las alertas con el animal_id y actualizar estados
+
+    # Enriquecer alertas con animal_id (match exacto, no substring)
     for alert in result.get("alerts", []):
-        animal_name = alert.get("animal_name")
-        if animal_name:
-            animal = db.query(Animal).filter(Animal.name.ilike(f"%{animal_name}%")).first()
-            if animal:
-                alert["animal_id"] = animal.id
-                
-                # Actualizar la severidad en la base de datos
-                alert_sev = alert.get("severity", "").lower()
-                if alert_sev in ["high", "critical", "alto"]:
-                    animal.severity = "critical"
-                elif alert_sev in ["medium", "observation", "medio"]:
-                    animal.severity = "observation"
-    
+        animal_name = (alert.get("animal_name") or "").strip()
+        if not animal_name:
+            continue
+        animal = db.query(Animal).filter(Animal.name.ilike(animal_name)).first()
+        if not animal:
+            continue
+        alert["animal_id"] = animal.id
+        alert_sev = alert.get("severity", "").lower()
+        if alert_sev in ["high", "critical", "alto"]:
+            animal.severity = "critical"
+        elif alert_sev in ["medium", "observation", "medio"] and animal.severity != "critical":
+            animal.severity = "observation"
+
     db.commit()
-                
     return result
 
 @router.patch("/critical-alerts/{alert_id}/resolve")
-def resolve_alert(alert_id: int, db: Session = Depends(get_db)):
+def resolve_alert(
+    alert_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
     """Marca una alerta crítica como leída/resuelta."""
     alert = resolve_critical_alert(db, alert_id)
     if not alert:
@@ -229,7 +232,7 @@ def resolve_alert(alert_id: int, db: Session = Depends(get_db)):
     return {"status": "success", "alert_id": alert_id}
 
 @router.get("/dictionary")
-def get_dictionary(db: Session = Depends(get_db)):
+def get_dictionary(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     from src.services.tag_helpers import (
         ensure_required_tag_sets,
         ensure_optional_tag_sets,
@@ -241,7 +244,7 @@ def get_dictionary(db: Session = Depends(get_db)):
 
 
 @router.get("/ai-usage")
-def get_ai_usage(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def get_ai_usage(db: Session = Depends(get_db), current_admin=Depends(get_current_admin)):
     """Saldo DeepSeek + consumo local de tokens (hoy / semana / mes)."""
     from src.services.ai_usage import build_usage_report
 

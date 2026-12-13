@@ -31,9 +31,11 @@ class TestCalculateSeverity:
         ([_event("Medicación", "antibiótico")], "critical"),
         ([_event("Comida", "poco"), _event("Caca", "sangre")], "critical"),
         ([_event("Agua", "regular")], "normal"),
+        ([_event("Comida", "normal")], "normal"),  # no debe matchear substring "no"
         ([_event("Caca", "observación")], "observation"),
         ([_event("Comida", "herida")], "critical"),
         ([_event("Comida", "vomit")], "critical"),
+        ([_event("Comida", "vomitó")], "critical"),
     ])
     def test_severity(self, inserts, expected):
         assert calculate_severity_from_inserts(inserts) == expected

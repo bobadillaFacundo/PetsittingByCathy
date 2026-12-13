@@ -85,9 +85,24 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         headers=headers,
     )
 
+_cors_origins = [
+    o.strip()
+    for o in (os.getenv("CORS_ORIGINS") or "").split(",")
+    if o.strip()
+]
+# Dev + prod conocidos; override con CORS_ORIGINS=url1,url2
+if not _cors_origins:
+    _cors_origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "https://petsitting-by-cathy.vercel.app",
+    ]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=".*",
+    allow_origins=_cors_origins,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

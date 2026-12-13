@@ -18,7 +18,7 @@ function getEventColor(val, evtType, colorRules, report, reports, animalWeightKg
 
 let cachedColorRules = null;
 
-export default function AnimalHistory({ animalId = 1, days = null, limit = 40 }) {
+export default function AnimalHistory({ animalId = null, days = null, limit = 40 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exportingPDF, setExportingPDF] = useState(false);
@@ -32,6 +32,11 @@ export default function AnimalHistory({ animalId = 1, days = null, limit = 40 })
   const mediaSrc = (url) => (url?.startsWith('http') ? url : `${API_BASE}${url}`);
 
   const fetchHistory = useCallback(() => {
+    if (!animalId) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setData(null);
     const params = new URLSearchParams();

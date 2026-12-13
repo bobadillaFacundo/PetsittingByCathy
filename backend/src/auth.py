@@ -13,9 +13,19 @@ from src.models.models import User
 import bcrypt
 
 # Configuraciones JWT
-SECRET_KEY = os.getenv("SECRET_KEY", "un_secreto_super_seguro_123")
+_ENV = (os.getenv("ENV") or os.getenv("ENVIRONMENT") or "").strip().lower()
+_SECRET_FROM_ENV = (os.getenv("SECRET_KEY") or "").strip()
+_INSECURE_DEFAULT = "un_secreto_super_seguro_123"
+if _SECRET_FROM_ENV:
+    SECRET_KEY = _SECRET_FROM_ENV
+elif _ENV in ("production", "prod"):
+    raise RuntimeError("SECRET_KEY es obligatoria en producción")
+else:
+    SECRET_KEY = _INSECURE_DEFAULT
+    print("ADVERTENCIA: SECRET_KEY no configurada; usando default inseguro (solo dev/test).")
+
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 # 24 horas
+ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 24 horas
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
 oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
@@ -60,6 +70,16 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
+
+
+def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Exige usuario autenticado con role=admin."""
+    if getattr(current_user, "role", None) != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Se requieren permisos de administrador",
+        )
+    return current_user
 
 
 def ensure_admin_for_inactive(

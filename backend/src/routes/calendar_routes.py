@@ -6,7 +6,7 @@ from src.models.models import (
     Deworming, Animal, VeterinaryProduct, Vaccine, HealthRecord,
     VaccineCatalog, AnimalMedication, MedicationCatalog, AnimalMedicationSchedule,
 )
-from src.auth import get_current_user
+from src.auth import get_current_user, get_current_admin
 from src.timezone_ar import today_ar, serialize_ar_datetime, serialize_ar_date
 from typing import List, Optional
 from pydantic import BaseModel
@@ -37,7 +37,7 @@ def get_calendar_alerts(
     start: Optional[date] = Query(None, description="Inicio del rango visible"),
     end: Optional[date] = Query(None, description="Fin del rango visible"),
     db: Session = Depends(get_db),
-    current_admin=Depends(get_current_user),
+    current_admin=Depends(get_current_admin),
 ):
     alerts = []
     today = today_ar()

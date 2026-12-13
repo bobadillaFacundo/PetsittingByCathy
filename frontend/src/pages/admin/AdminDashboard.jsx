@@ -17,9 +17,10 @@ import ConsumoIAPanel from './ConsumoIAPanel';
 import { clearSession, isAuthenticated } from '../../lib/auth';
 
 export default function AdminDashboard() {
-  const username = localStorage.getItem('username');
-  const isSuperAdmin = username === 'cathy';
-  const [activeTab, setActiveTab] = useState(isSuperAdmin ? 'diccionario' : 'guarderia');
+  const role = localStorage.getItem('role');
+  // Todos los admin ven el panel completo (antes se filtraba por username === 'cathy')
+  const isSuperAdmin = role === 'admin';
+  const [activeTab, setActiveTab] = useState('guarderia');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const navigate = useNavigate();
 

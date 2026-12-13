@@ -118,8 +118,18 @@ export default function VoiceRecorder({ onSave }) {
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaRecorder.current = new MediaRecorder(stream);
+      const mimeCandidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+      ];
+      const mimeType = mimeCandidates.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
+      mediaRecorder.current = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
       audioChunks.current = [];
+      mediaRecorder.current._chosenMime = mimeType || "audio/webm";
 
       mediaRecorder.current.ondataavailable = (event) => {
         if (event.data.size > 0) {
@@ -153,9 +163,11 @@ export default function VoiceRecorder({ onSave }) {
       alert("Por favor, selecciona un paciente primero.");
       return;
     }
-    const audioBlob = new Blob(audioChunks.current);
+    const mime = mediaRecorder.current?._chosenMime || "audio/webm";
+    const ext = mime.includes("mp4") ? "mp4" : mime.includes("ogg") ? "ogg" : "webm";
+    const audioBlob = new Blob(audioChunks.current, { type: mime });
     const formData = new FormData();
-    formData.append("audio_file", audioBlob, "reporte.webm");
+    formData.append("audio_file", audioBlob, `reporte.${ext}`);
     formData.append("animal_name", selectedAnimal.name);
     
     try {
@@ -282,7 +294,8 @@ export default function VoiceRecorder({ onSave }) {
   const confirmAndSave = async () => {
     setIsProcessing(true);
     const payload = {
-      user_id: 1,
+      // El backend usa el JWT; user_id se mantiene por compatibilidad de schema
+      user_id: 0,
       transcript: editableTranscript,
       extracted_data: cleanExtractedDataForSave(editableData)
     };
@@ -300,6 +313,7 @@ export default function VoiceRecorder({ onSave }) {
       if (response.ok) {
         const result = await response.json();
         const savedReports = result.saved_reports || [];
+        let mediaFailed = false;
 
         // Subir fotos/videos adjuntos a cada reporte guardado
         if (attachedMedia.length > 0 && savedReports.length > 0) {
@@ -317,6 +331,7 @@ export default function VoiceRecorder({ onSave }) {
               }
             );
             if (!uploadRes.ok) {
+              mediaFailed = true;
               console.error("Error subiendo media al reporte", saved.report_id);
             }
           }
@@ -327,12 +342,21 @@ export default function VoiceRecorder({ onSave }) {
         setAttachedMedia([]);
         setSaveSuccess(true);
         setSelectedAnimal(null);
+        if (mediaFailed) {
+          alert("El reporte se guardó, pero falló la subida de fotos/videos. Revisá el historial.");
+        }
         if (onSave) onSave();
       } else {
-        alert("Error al confirmar el guardado.");
+        let detail = "Error al confirmar el guardado.";
+        try {
+          const errBody = await response.json();
+          if (errBody?.detail) detail = typeof errBody.detail === "string" ? errBody.detail : detail;
+        } catch (_) { /* ignore */ }
+        alert(detail);
       }
     } catch (error) {
       console.error("Error guardando:", error);
+      alert(error.message || "Error de conexión al guardar.");
     } finally {
       setIsProcessing(false);
     }

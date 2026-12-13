@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { API_BASE, apiUrl, mediaUrl } from '../lib/api';
+import { authFetch } from '../lib/api';
 
 export default function SmartSearch() {
   const [query, setQuery] = useState("");
@@ -14,16 +14,19 @@ export default function SmartSearch() {
     setResponse("");
 
     try {
-      const res = await fetch(apiUrl('/chat'), {
+      const res = await authFetch('/chat', {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query })
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || `Error HTTP ${res.status}`);
+      }
       const data = await res.json();
       setResponse(data.response);
     } catch (error) {
       console.error("Error en la búsqueda:", error);
-      setResponse("Hubo un error al conectar con la IA.");
+      setResponse(error.message || "Hubo un error al conectar con la IA.");
     } finally {
       setLoading(false);
     }

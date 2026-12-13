@@ -222,7 +222,13 @@ def _transcribe_with_api(file_path: str) -> str:
 class AudioService:
     @staticmethod
     async def save_audio(file: UploadFile) -> str:
-        file_path = os.path.join(UPLOAD_DIR, file.filename)
+        import uuid as _uuid
+        raw_name = (file.filename or "audio.webm").replace("\\", "/").split("/")[-1]
+        ext = os.path.splitext(raw_name)[1].lower()
+        if ext not in {".webm", ".wav", ".mp3", ".m4a", ".ogg", ".mp4", ".mpeg", ".mpga"}:
+            ext = ".webm"
+        safe_name = f"{_uuid.uuid4().hex}{ext}"
+        file_path = os.path.join(UPLOAD_DIR, safe_name)
         with open(file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
         return file_path

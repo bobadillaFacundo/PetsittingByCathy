@@ -34,6 +34,15 @@ export function mediaUrl(path) {
   return `${base}${path}`;
 }
 
+/** Headers de auth con token fresco (no capturar al montar). */
+export function authHeaders(extra = {}) {
+  const token = localStorage.getItem('token');
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  };
+}
+
 /** fetch que valida que la respuesta sea JSON (evita errores opacos con HTML de la PWA). */
 export async function apiFetch(path, options = {}) {
   const res = await fetch(apiUrl(path), options);
@@ -46,4 +55,17 @@ export async function apiFetch(path, options = {}) {
     throw new Error(text || `Error HTTP ${res.status}`);
   }
   return res;
+}
+
+/** fetch autenticado + JSON check. */
+export async function authFetch(path, options = {}) {
+  const headers = {
+    ...authHeaders(),
+    ...(options.headers || {}),
+  };
+  // No forzar Content-Type en FormData
+  if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  return apiFetch(path, { ...options, headers });
 }

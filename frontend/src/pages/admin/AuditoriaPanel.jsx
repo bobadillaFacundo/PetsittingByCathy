@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Send, RefreshCw, Activity, CheckCircle2, Mic, Square, Download, Database, Sun, CloudSun, AlertTriangle, X, Trash2 } from 'lucide-react';
-import VoiceRecorder from '../../components/VoiceRecorder';
 import {
   Bar,
   XAxis,
@@ -705,7 +704,7 @@ export default function AuditoriaPanel() {
         </div>
         <div className="p-4 md:p-6 space-y-8">
           {isLoading ? <div className="text-center py-12 text-gray-400">Cargando...</div> : Object.keys(groupedReports).length === 0 ? <div className="p-12 text-center text-gray-500 border-dashed border-2 border-gray-200 rounded-2xl">No hay reportes.</div> : (
-            Object.entries(groupedReports).slice(0, (filterDateStart || filterDateEnd || filterColor !== 'Todos') ? undefined : 1).map(([dateStr, dayReports]) => (
+            Object.entries(groupedReports).map(([dateStr, dayReports]) => (
               <div key={dateStr} className="space-y-4">
                 <div className="sticky top-[140px] z-20 flex items-center gap-3 bg-gray-50/95 backdrop-blur-xl p-2.5 rounded-xl border border-gray-200 mb-4">
                   <div className="w-3 h-3 rounded-full bg-indigo-500"></div>

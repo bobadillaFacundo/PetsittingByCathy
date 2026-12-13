@@ -25,7 +25,7 @@ import uuid
 
 # Modelos Pydantic para el Endpoint /confirm
 class ReportConfirmRequest(BaseModel):
-    user_id: int
+    user_id: Optional[int] = None  # ignorado; se usa el JWT
     transcript: str
     extracted_data: List[Any]
 
@@ -36,7 +36,16 @@ class TextAnalyzeRequest(BaseModel):
 class EditReportRequest(BaseModel):
     transcript: str
 
-from src.auth import get_current_user
+from src.auth import get_current_user, get_current_admin
+
+
+def _resolve_animal_by_name(db: Session, animal_name: str) -> Optional[Animal]:
+    """Match exacto (case-insensitive). Evita asociar 'Luna' a 'Luna Bella'."""
+    name = (animal_name or "").strip()
+    if not name:
+        return None
+    return db.query(Animal).filter(Animal.name.ilike(name)).first()
+
 
 @router.post("/analyze-and-confirm-batch")
 async def analyze_and_confirm_batch(
@@ -149,110 +158,135 @@ def confirm_report(
 ):
     from src.models.models import DiagnosisCatalog, AnimalDiagnosis, AnimalObservation
     saved_reports = []
-    
-    # Guardar en Base de Datos
-    for animal_data in request.extracted_data:
-        animal_name = animal_data.get("animal")
-        if not animal_name: continue
-        
-        # Buscar animal en BD
-        animal = db.query(Animal).filter(Animal.name.ilike(f"%{animal_name}%")).first()
-        if not animal:
-            continue
-        
-        # Auto-calculate immediate severity based on inserts
-        calculated_severity = calculate_severity_from_inserts(animal_data.get("inserts", []))
-                        
-        # Update severity if provided by NLP or fallback to calculation
-        severity_from_nlp = animal_data.get("severity")
-        if severity_from_nlp in ["normal", "observation", "critical"]:
-            animal.severity = severity_from_nlp
-        else:
-            animal.severity = calculated_severity
-        
-        # Crear Reporte general
-        report = Report(
-            user_id=current_user.id,
-            animal_id=animal.id,
-            audio_transcript=request.transcript
-        )
-        db.add(report)
-        db.flush()
-        
-        event_values = []
-        observation_ids = []
-        # Procesar inserts según table_name
-        for insert in animal_data.get("inserts", []):
-            table_name = insert.get("table_name")
-            fields = insert.get("fields", {})
-            
-            if table_name == "ReportEvent":
-                event_type_name = fields.get("event_type_name")
-                if not event_type_name: continue
-                val = fields.get("value")
-                # Campos rutinarios vacíos: no se guardan (opcionales)
-                if val is None or str(val).strip() == "":
-                    continue
-                event_type = _get_or_create_event_type(db, event_type_name)
-                event_values.append(str(val))
-                _upsert_report_event(db, report.id, event_type.id, val)
-                if (event_type_name or "").strip().lower() == "peso":
-                    from src.services.weight_helpers import record_weight
-                    record_weight(
-                        db,
-                        animal.id,
-                        val,
-                        source="reporte",
-                        report_id=report.id,
-                        recorded_at=report.created_at,
+    missing = []
+
+    try:
+        for animal_data in request.extracted_data or []:
+            animal_name = animal_data.get("animal")
+            if not animal_name:
+                continue
+
+            animal = _resolve_animal_by_name(db, animal_name)
+            if not animal:
+                missing.append(animal_name)
+                continue
+
+            calculated_severity = calculate_severity_from_inserts(animal_data.get("inserts", []))
+            severity_from_nlp = animal_data.get("severity")
+            if severity_from_nlp in ["normal", "observation", "critical"]:
+                animal.severity = severity_from_nlp
+            else:
+                animal.severity = calculated_severity
+
+            report = Report(
+                user_id=current_user.id,
+                animal_id=animal.id,
+                audio_transcript=request.transcript
+            )
+            db.add(report)
+            db.flush()
+
+            event_values = []
+            observation_ids = []
+            for insert in animal_data.get("inserts", []):
+                table_name = insert.get("table_name")
+                fields = insert.get("fields", {})
+
+                if table_name == "ReportEvent":
+                    event_type_name = fields.get("event_type_name")
+                    if not event_type_name:
+                        continue
+                    val = fields.get("value")
+                    if val is None or str(val).strip() == "":
+                        continue
+                    event_type = _get_or_create_event_type(db, event_type_name)
+                    event_values.append(str(val))
+                    _upsert_report_event(db, report.id, event_type.id, val)
+                    if (event_type_name or "").strip().lower() == "peso":
+                        from src.services.weight_helpers import record_weight
+                        record_weight(
+                            db,
+                            animal.id,
+                            val,
+                            source="reporte",
+                            report_id=report.id,
+                            recorded_at=report.created_at,
+                        )
+
+                elif table_name == "AnimalDiagnosis":
+                    diag_name = fields.get("diagnosis_name")
+                    if not diag_name:
+                        continue
+                    catalog = (
+                        db.query(DiagnosisCatalog)
+                        .filter(DiagnosisCatalog.name.ilike(diag_name.strip()))
+                        .first()
                     )
-                
-            elif table_name == "AnimalDiagnosis":
-                diag_name = fields.get("diagnosis_name")
-                if not diag_name: continue
-                catalog = db.query(DiagnosisCatalog).filter(DiagnosisCatalog.name.ilike(f"%{diag_name}%")).first()
-                if not catalog:
-                    catalog = DiagnosisCatalog(name=diag_name)
-                    db.add(catalog)
+                    if not catalog:
+                        catalog = DiagnosisCatalog(name=diag_name.strip())
+                        db.add(catalog)
+                        db.flush()
+                    db.add(AnimalDiagnosis(
+                        animal_id=animal.id,
+                        diagnosis_id=catalog.id,
+                        date_diagnosed=today_ar(),
+                    ))
+
+                # AnimalMedication: no se crea desde dictado/voz; solo carga manual en ficha.
+
+                elif table_name == "AnimalObservation":
+                    text = fields.get("observation")
+                    if not text:
+                        continue
+                    animal_obs = AnimalObservation(
+                        animal_id=animal.id,
+                        observation=text,
+                        report_id=report.id,
+                        user_id=current_user.id,
+                    )
+                    db.add(animal_obs)
                     db.flush()
-                animal_diag = AnimalDiagnosis(animal_id=animal.id, diagnosis_id=catalog.id, date_diagnosed=today_ar())
-                db.add(animal_diag)
+                    observation_ids.append(animal_obs.id)
 
-            # AnimalMedication: no se crea desde dictado/voz; solo carga manual en ficha.
-                
-            elif table_name == "AnimalObservation":
-                text = fields.get("observation")
-                if not text: continue
-                animal_obs = AnimalObservation(
-                    animal_id=animal.id,
-                    observation=text,
-                    report_id=report.id,
-                    user_id=current_user.id,
-                )
-                db.add(animal_obs)
-                db.flush()
-                observation_ids.append(animal_obs.id)
+            create_critical_alerts_for_report(
+                db, animal, report.id, request.transcript, event_values
+            )
 
-        # Crear alertas críticas si se detectan palabras clave rojas
-        create_critical_alerts_for_report(
-            db, animal, report.id, request.transcript, event_values
-        )
-                
+            saved_reports.append({
+                "animal": animal_name,
+                "report_id": report.id,
+                "animal_id": animal.id,
+                "severity_assigned": animal.severity,
+                "observation_ids": observation_ids,
+            })
+
+        if not saved_reports:
+            db.rollback()
+            detail = "No se pudo guardar ningún reporte"
+            if missing:
+                detail += f". Animales no encontrados: {', '.join(missing)}"
+            raise HTTPException(status_code=422, detail=detail)
+
         db.commit()
-        saved_reports.append({
-            "animal": animal_name,
-            "report_id": report.id,
-            "animal_id": animal.id,
-            "severity_assigned": animal.severity,
-            "observation_ids": observation_ids,
-        })
-        
-    return {"status": "success", "message": "Reportes guardados correctamente", "saved_reports": saved_reports}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "status": "success",
+        "message": "Reportes guardados correctamente",
+        "saved_reports": saved_reports,
+        "missing_animals": missing,
+    }
 
 def _get_or_create_event_type(db, event_type_name: str) -> EventType:
-    event_type = db.query(EventType).filter(EventType.name.ilike(f"%{event_type_name}%")).first()
+    name = (event_type_name or "").strip()
+    event_type = db.query(EventType).filter(EventType.name.ilike(name)).first()
     if not event_type:
-        event_type = EventType(name=event_type_name)
+        event_type = EventType(name=name)
         db.add(event_type)
         db.flush()
     return event_type
@@ -372,39 +406,49 @@ def edit_report_transcript(
     if not animal:
         raise HTTPException(status_code=404, detail="Animal no encontrado")
 
-    report.audio_transcript = request.transcript
+    try:
+        report.audio_transcript = request.transcript
 
-    # Eliminar eventos anteriores del reporte
-    db.query(ReportEvent).filter(ReportEvent.report_id == report_id).delete()
+        # Re-analizar ANTES de borrar eventos (si NLP falla, no perdemos datos)
+        dictionaries = db.query(DataDictionary).all()
+        tag_sets = load_tag_sets(db)
+        nlp_result = NLPService.extract_events_from_transcript(
+            request.transcript, dictionaries, animal.name, tag_sets
+        )
+        mapped_data = _map_nlp_to_extracted_data(nlp_result, animal.name, db)
 
-    # Re-analizar con NLP
-    dictionaries = db.query(DataDictionary).all()
-    from src.models.models import TagSet
-    tag_sets = load_tag_sets(db)
-    nlp_result = NLPService.extract_events_from_transcript(
-        request.transcript, dictionaries, animal.name, tag_sets
+        db.query(ReportEvent).filter(ReportEvent.report_id == report_id).delete(
+            synchronize_session=False
+        )
+
+        inserts = mapped_data[0].get("inserts", []) if mapped_data else []
+        event_values = _apply_inserts_to_report(db, report, animal, inserts)
+
+        severity = calculate_severity_from_inserts(inserts)
+        nlp_severity = mapped_data[0].get("severity") if mapped_data else None
+        animal.severity = (
+            nlp_severity
+            if nlp_severity in ["normal", "observation", "critical"]
+            else severity
+        )
+
+        create_critical_alerts_for_report(
+            db, animal, report.id, request.transcript, event_values
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    events = (
+        db.query(ReportEvent)
+        .options(joinedload(ReportEvent.event_type))
+        .filter(ReportEvent.report_id == report_id)
+        .all()
     )
-    mapped_data = _map_nlp_to_extracted_data(nlp_result, animal.name, db)
-    db.commit()
-
-    inserts = mapped_data[0].get("inserts", []) if mapped_data else []
-    event_values = _apply_inserts_to_report(db, report, animal, inserts)
-
-    # Recalcular severidad
-    severity = calculate_severity_from_inserts(inserts)
-    nlp_severity = mapped_data[0].get("severity") if mapped_data else None
-    animal.severity = nlp_severity if nlp_severity in ["normal", "observation", "critical"] else severity
-
-    # Crear alertas críticas si aplica
-    create_critical_alerts_for_report(db, animal, report.id, request.transcript, event_values)
-
-    db.commit()
-
-    from src.dtos.animal_dto import EventDTO
-    events = db.query(ReportEvent).filter(ReportEvent.report_id == report_id).all()
     event_dtos = []
     for e in events:
-        etype = db.query(EventType).filter(EventType.id == e.event_type_id).first()
+        etype = e.event_type
         event_dtos.append({"type": etype.name if etype else "Desconocido", "value": e.value})
 
     return {
@@ -445,6 +489,15 @@ def delete_report_physically(
     db.query(ReportEvent).filter(ReportEvent.report_id == report_id).delete(synchronize_session=False)
     db.query(ReportMedication).filter(ReportMedication.report_id == report_id).delete(synchronize_session=False)
     db.query(CriticalAlert).filter(CriticalAlert.report_id == report_id).delete(synchronize_session=False)
+
+    # Desvincular pesos del reporte (evitar FK rotas)
+    try:
+        from src.models.models import WeightRecord
+        db.query(WeightRecord).filter(WeightRecord.report_id == report_id).update(
+            {"report_id": None}, synchronize_session=False
+        )
+    except Exception:
+        pass
 
     db.delete(report)
     db.commit()
@@ -548,7 +601,7 @@ async def _attach_media_to_report(
     }
 
 @router.get("/all")
-def get_all_reports(limit: int = 100, db: Session = Depends(get_db), current_admin = Depends(get_current_user)):
+def get_all_reports(limit: int = 100, db: Session = Depends(get_db), current_admin = Depends(get_current_admin)):
     from src.dtos.animal_dto import ReportHistoryDTO, EventDTO
     from sqlalchemy.orm import joinedload
     

@@ -3,9 +3,12 @@ from sqlalchemy.orm import Session, joinedload
 from src.database.session import get_db
 from src.models.models import Animal, AnimalCareProfile, Species
 from src.dtos.animal_dto import AnimalCreate, AnimalResponse, AnimalUpdate, split_care_profile
-from src.auth import get_current_user, ensure_admin_for_inactive
+from src.auth import get_current_user, get_current_admin, ensure_admin_for_inactive
 from typing import List, Optional
 import asyncio
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/animals", tags=["Animals"])
 
@@ -24,7 +27,7 @@ def _load_animal(db: Session, animal_id: int) -> Animal | None:
 
 
 @router.post("", response_model=AnimalResponse)
-def create_animal(animal: AnimalCreate, db: Session = Depends(get_db), current_admin = Depends(get_current_user)):
+def create_animal(animal: AnimalCreate, db: Session = Depends(get_db), current_admin = Depends(get_current_admin)):
     animal_data, care_data = split_care_profile(animal.model_dump())
     bool_care = {
         "is_escapist", "has_attachment_issues", "needs_medication", "needs_diapers",
@@ -90,6 +93,7 @@ def get_animals(
     is_daycare: Optional[bool] = None,
     include_inactive: bool = False,
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
     _admin=Depends(ensure_admin_for_inactive),
 ):
     """Por defecto solo activas. Con include_inactive=true (solo admin) también inactivas."""
@@ -108,7 +112,7 @@ def get_animals(
     return animals
 
 @router.get("/{animal_id}", response_model=AnimalResponse)
-def get_animal(animal_id: int, db: Session = Depends(get_db)):
+def get_animal(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     animal = (
         db.query(Animal)
         .options(joinedload(Animal.species), joinedload(Animal.breed), joinedload(Animal.care_profile))
@@ -120,7 +124,7 @@ def get_animal(animal_id: int, db: Session = Depends(get_db)):
     return animal
 
 @router.put("/{animal_id}", response_model=AnimalResponse)
-def update_animal(animal_id: int, animal_update: AnimalUpdate, db: Session = Depends(get_db), current_admin = Depends(get_current_user)):
+def update_animal(animal_id: int, animal_update: AnimalUpdate, db: Session = Depends(get_db), current_admin = Depends(get_current_admin)):
     db_animal = (
         db.query(Animal)
         .options(joinedload(Animal.care_profile))
@@ -163,7 +167,7 @@ def update_animal(animal_id: int, animal_update: AnimalUpdate, db: Session = Dep
     return AnimalResponse.model_validate(loaded)
 
 @router.delete("/{animal_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_animal(animal_id: int, db: Session = Depends(get_db), current_admin = Depends(get_current_user)):
+def delete_animal(animal_id: int, db: Session = Depends(get_db), current_admin = Depends(get_current_admin)):
     db_animal = db.query(Animal).filter(Animal.id == animal_id).first()
     if not db_animal:
         raise HTTPException(status_code=404, detail="Animal no encontrado")
@@ -196,7 +200,7 @@ def _parse_schedule_time(t_str):
 
 
 @router.get("/{animal_id}/medications", response_model=List[AnimalMedicationResponse])
-def get_animal_medications(animal_id: int, db: Session = Depends(get_db)):
+def get_animal_medications(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     medications = (
         db.query(AnimalMedication)
         .options(joinedload(AnimalMedication.schedules), joinedload(AnimalMedication.medication))
@@ -224,7 +228,9 @@ def get_animal_medications(animal_id: int, db: Session = Depends(get_db)):
     return result
 
 @router.post("/{animal_id}/medications", response_model=AnimalMedicationResponse)
-def add_animal_medication(animal_id: int, med_in: AnimalMedicationCreate, db: Session = Depends(get_db), current_admin = Depends(get_current_user)):
+def add_animal_medication(animal_id: int, med_in: AnimalMedicationCreate, db: Session = Depends(get_db), current_admin = Depends(get_current_admin)):
+    if not db.query(Animal).filter(Animal.id == animal_id).first():
+        raise HTTPException(status_code=404, detail="Animal no encontrado")
     catalog = db.query(MedicationCatalog).filter(MedicationCatalog.name.ilike(med_in.medication_name)).first()
     if not catalog:
         catalog = MedicationCatalog(name=med_in.medication_name)
@@ -273,7 +279,7 @@ def add_animal_medication(animal_id: int, med_in: AnimalMedicationCreate, db: Se
     }
 
 @router.put("/{animal_id}/medications/{medication_id}", response_model=AnimalMedicationResponse)
-def update_animal_medication(animal_id: int, medication_id: int, med_update: AnimalMedicationUpdate, db: Session = Depends(get_db), current_admin = Depends(get_current_user)):
+def update_animal_medication(animal_id: int, medication_id: int, med_update: AnimalMedicationUpdate, db: Session = Depends(get_db), current_admin = Depends(get_current_admin)):
     db_med = (
         db.query(AnimalMedication)
         .options(joinedload(AnimalMedication.schedules))
@@ -333,7 +339,7 @@ def update_animal_medication(animal_id: int, medication_id: int, med_update: Ani
     }
 
 @router.delete("/{animal_id}/medications/{medication_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_animal_medication(animal_id: int, medication_id: int, db: Session = Depends(get_db), current_admin = Depends(get_current_user)):
+def delete_animal_medication(animal_id: int, medication_id: int, db: Session = Depends(get_db), current_admin = Depends(get_current_admin)):
     db_med = db.query(AnimalMedication).filter(AnimalMedication.id == medication_id, AnimalMedication.animal_id == animal_id).first()
     if not db_med:
         raise HTTPException(status_code=404, detail="Medicacion no encontrada")
@@ -350,6 +356,7 @@ def get_animal_history(
     days: int | None = None,
     limit: int = 40,
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     """
     Historial del animal.
@@ -480,7 +487,7 @@ def get_animal_history(
 
 
 @router.get("/{animal_id}/weights")
-def get_animal_weights(animal_id: int, db: Session = Depends(get_db)):
+def get_animal_weights(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     animal = db.query(Animal).filter(Animal.id == animal_id).first()
     if not animal:
         raise HTTPException(status_code=404, detail="Animal no encontrado")
@@ -492,7 +499,7 @@ class EvolutionAnalysisResponse(BaseModel):
     analysis: str
 
 @router.get("/{animal_id}/evolution-analysis", response_model=EvolutionAnalysisResponse)
-def get_evolution_analysis(animal_id: int, db: Session = Depends(get_db)):
+def get_evolution_analysis(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     from src.models.models import Report, ReportEvent, EventType, User
     from src.services.audio_service import NLPService
     
@@ -576,7 +583,7 @@ def _serialize_lab(item: LabResult) -> dict:
 
 
 @router.get("/{animal_id}/health_record")
-def get_health_record(animal_id: int, db: Session = Depends(get_db)):
+def get_health_record(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     record = db.query(HealthRecord).filter(HealthRecord.animal_id == animal_id).first()
     if not record:
         record = HealthRecord(animal_id=animal_id, creation_date=today_ar())
@@ -586,7 +593,7 @@ def get_health_record(animal_id: int, db: Session = Depends(get_db)):
     return record
 
 @router.get("/{animal_id}/vaccines")
-def get_vaccines(animal_id: int, db: Session = Depends(get_db)):
+def get_vaccines(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     record = db.query(HealthRecord).filter(HealthRecord.animal_id == animal_id).first()
     if not record:
         return []
@@ -694,7 +701,7 @@ def _build_vaccine(record_id: int, item: dict, db: Session, document_url: str = 
 
 
 @router.post("/{animal_id}/vaccines")
-def add_vaccine(animal_id: int, data: dict, db: Session = Depends(get_db)):
+def add_vaccine(animal_id: int, data: dict, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     record = _get_or_create_health_record(animal_id, db)
 
     vaccine_id = _parse_optional_int(data.get("vaccine_id"))
@@ -728,6 +735,7 @@ async def scan_vaccine_certificate(
     file: UploadFile = File(...),
     engine: str = "auto",
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     """Escanea una imagen de vacuna y devuelve campos detectados (sin guardar)."""
     from src.services.vision_service import (
@@ -818,6 +826,7 @@ async def scan_deworming_product(
     file: UploadFile = File(...),
     engine: str = "auto",
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     """Escanea una imagen de antiparasitario y devuelve campos detectados (sin guardar)."""
     from src.services.vision_service import (
@@ -868,7 +877,7 @@ async def scan_deworming_product(
 
 
 @router.post("/{animal_id}/vaccines/bulk")
-def add_vaccines_bulk(animal_id: int, data: dict, db: Session = Depends(get_db)):
+def add_vaccines_bulk(animal_id: int, data: dict, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     """Registra varias vacunas a la vez (mismo documento opcional)."""
     items = data.get("vaccines") or []
     if not items:
@@ -1017,7 +1026,7 @@ async def add_vaccine_with_document(
 
 
 @router.delete("/{animal_id}/vaccines/{vaccine_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_vaccine(animal_id: int, vaccine_id: int, db: Session = Depends(get_db), current_admin=Depends(get_current_user)):
+def delete_vaccine(animal_id: int, vaccine_id: int, db: Session = Depends(get_db), current_admin=Depends(get_current_admin)):
     record = db.query(HealthRecord).filter(HealthRecord.animal_id == animal_id).first()
     if not record:
         raise HTTPException(status_code=404, detail="Vacuna no encontrada")
@@ -1055,12 +1064,12 @@ def _get_dewormings_by_type(animal_id: int, product_type: str, db: Session):
     ).order_by(Deworming.date.desc()).all()
 
 @router.get("/{animal_id}/internal_dewormings")
-def get_internal_dewormings(animal_id: int, db: Session = Depends(get_db)):
+def get_internal_dewormings(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     items = _get_dewormings_by_type(animal_id, "INTERNAL", db)
     return [_serialize_deworming(i) for i in items]
 
 @router.post("/{animal_id}/internal_dewormings")
-def add_internal_deworming(animal_id: int, data: dict, db: Session = Depends(get_db)):
+def add_internal_deworming(animal_id: int, data: dict, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     product_id = _parse_optional_int(data.get("product_id"))
     if not product_id:
         raise HTTPException(status_code=400, detail="product_id es obligatorio")
@@ -1081,7 +1090,7 @@ def delete_internal_deworming(
     animal_id: int,
     deworming_id: int,
     db: Session = Depends(get_db),
-    current_admin=Depends(get_current_user),
+    current_admin=Depends(get_current_admin),
 ):
     item = (
         db.query(Deworming)
@@ -1100,12 +1109,12 @@ def delete_internal_deworming(
     return None
 
 @router.get("/{animal_id}/external_dewormings")
-def get_external_dewormings(animal_id: int, db: Session = Depends(get_db)):
+def get_external_dewormings(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     items = _get_dewormings_by_type(animal_id, "EXTERNAL", db)
     return [_serialize_deworming(i) for i in items]
 
 @router.post("/{animal_id}/external_dewormings")
-def add_external_deworming(animal_id: int, data: dict, db: Session = Depends(get_db)):
+def add_external_deworming(animal_id: int, data: dict, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     product_id = _parse_optional_int(data.get("product_id"))
     if not product_id:
         raise HTTPException(status_code=400, detail="product_id es obligatorio")
@@ -1126,7 +1135,7 @@ def delete_external_deworming(
     animal_id: int,
     deworming_id: int,
     db: Session = Depends(get_db),
-    current_admin=Depends(get_current_user),
+    current_admin=Depends(get_current_admin),
 ):
     item = (
         db.query(Deworming)
@@ -1145,12 +1154,12 @@ def delete_external_deworming(
     return None
 
 @router.get("/{animal_id}/lab_results")
-def get_lab_results(animal_id: int, db: Session = Depends(get_db)):
+def get_lab_results(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     items = db.query(LabResult).options(joinedload(LabResult.laboratory)).filter(LabResult.animal_id == animal_id).order_by(LabResult.date.desc()).all()
     return [_serialize_lab(i) for i in items]
 
 @router.post("/{animal_id}/lab_results")
-def add_lab_result(animal_id: int, data: dict, db: Session = Depends(get_db)):
+def add_lab_result(animal_id: int, data: dict, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     laboratory_id = _parse_optional_int(data.get("laboratory_id"))
     if not laboratory_id:
         raise HTTPException(status_code=400, detail="laboratory_id es obligatorio")
@@ -1169,7 +1178,7 @@ def add_lab_result(animal_id: int, data: dict, db: Session = Depends(get_db)):
     return _serialize_lab(item)
 
 @router.delete("/{animal_id}/lab_results/{lab_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_lab_result(animal_id: int, lab_id: int, db: Session = Depends(get_db), current_admin = Depends(get_current_user)):
+def delete_lab_result(animal_id: int, lab_id: int, db: Session = Depends(get_db), current_admin = Depends(get_current_admin)):
     db_lab = db.query(LabResult).filter(LabResult.id == lab_id, LabResult.animal_id == animal_id).first()
     if not db_lab:
         raise HTTPException(status_code=404, detail="Estudio no encontrado")
@@ -1264,7 +1273,7 @@ def _serialize_observation(obs: AnimalObservation) -> dict:
 
 
 @router.get("/{animal_id}/observations")
-def get_observations(animal_id: int, db: Session = Depends(get_db)):
+def get_observations(animal_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     animal = db.query(Animal).filter(Animal.id == animal_id).first()
     if not animal:
         raise HTTPException(status_code=404, detail="Animal no encontrado")
@@ -1386,7 +1395,7 @@ def delete_observation(
     animal_id: int,
     observation_id: int,
     db: Session = Depends(get_db),
-    current_admin=Depends(get_current_user),
+    current_admin=Depends(get_current_admin),
 ):
     from src.services.storage_service import delete_by_url
 
