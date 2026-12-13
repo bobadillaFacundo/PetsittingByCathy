@@ -5,7 +5,7 @@ from . import crud, health, history, lookups, medications, observations
 router = APIRouter(prefix="/animals", tags=["Animals"])
 
 router.include_router(lookups.router)
-router.include_router(crud.list_router)
+crud.register_list_routes(router)
 router.include_router(medications.router)
 router.include_router(history.router)
 router.include_router(health.router)

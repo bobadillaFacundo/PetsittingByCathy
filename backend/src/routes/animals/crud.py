@@ -10,7 +10,6 @@ from src.models.models import Animal, AnimalCareProfile
 
 from .common import _load_animal
 
-list_router = APIRouter()
 detail_router = APIRouter()
 
 _BOOL_CARE = {
@@ -23,49 +22,51 @@ _BOOL_CARE = {
 }
 
 
-@list_router.post("", response_model=AnimalResponse)
-def create_animal(animal: AnimalCreate, db: Session = Depends(get_db), current_admin=Depends(get_current_admin)):
-    animal_data, care_data = split_care_profile(animal.model_dump())
-    for key in _BOOL_CARE:
-        if care_data.get(key) is None:
-            care_data[key] = False
-    db_animal = Animal(**animal_data)
-    db.add(db_animal)
-    db.flush()
-    db.add(AnimalCareProfile(animal_id=db_animal.id, **care_data))
-    if db_animal.weight_kg:
-        from src.services.weight_helpers import record_weight
+def register_list_routes(router: APIRouter) -> None:
+    """Rutas /animals sin sub-router: path '' + prefix vacío falla en FastAPI reciente."""
 
-        record_weight(db, db_animal.id, db_animal.weight_kg, source="ficha")
-    db.commit()
-    loaded = _load_animal(db, db_animal.id)
-    return AnimalResponse.model_validate(loaded)
+    @router.post("", response_model=AnimalResponse)
+    def create_animal(animal: AnimalCreate, db: Session = Depends(get_db), current_admin=Depends(get_current_admin)):
+        animal_data, care_data = split_care_profile(animal.model_dump())
+        for key in _BOOL_CARE:
+            if care_data.get(key) is None:
+                care_data[key] = False
+        db_animal = Animal(**animal_data)
+        db.add(db_animal)
+        db.flush()
+        db.add(AnimalCareProfile(animal_id=db_animal.id, **care_data))
+        if db_animal.weight_kg:
+            from src.services.weight_helpers import record_weight
 
+            record_weight(db, db_animal.id, db_animal.weight_kg, source="ficha")
+        db.commit()
+        loaded = _load_animal(db, db_animal.id)
+        return AnimalResponse.model_validate(loaded)
 
-@list_router.get("", response_model=List[AnimalResponse])
-def get_animals(
-    skip: int = 0,
-    limit: int = 1000,
-    is_daycare: Optional[bool] = None,
-    include_inactive: bool = False,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-    _admin=Depends(ensure_admin_for_inactive),
-):
-    """Por defecto solo activas. Con include_inactive=true (solo admin) también inactivas."""
-    query = db.query(Animal)
-    if not include_inactive:
-        query = query.filter(Animal.is_active == True)
-    if is_daycare is not None:
-        query = query.filter(Animal.is_daycare == is_daycare)
-    animals = (
-        query.options(joinedload(Animal.species), joinedload(Animal.breed), joinedload(Animal.care_profile))
-        .order_by(Animal.is_active.desc(), Animal.name.asc())
-        .offset(skip)
-        .limit(limit)
-        .all()
-    )
-    return animals
+    @router.get("", response_model=List[AnimalResponse])
+    def get_animals(
+        skip: int = 0,
+        limit: int = 1000,
+        is_daycare: Optional[bool] = None,
+        include_inactive: bool = False,
+        db: Session = Depends(get_db),
+        current_user=Depends(get_current_user),
+        _admin=Depends(ensure_admin_for_inactive),
+    ):
+        """Por defecto solo activas. Con include_inactive=true (solo admin) también inactivas."""
+        query = db.query(Animal)
+        if not include_inactive:
+            query = query.filter(Animal.is_active == True)
+        if is_daycare is not None:
+            query = query.filter(Animal.is_daycare == is_daycare)
+        animals = (
+            query.options(joinedload(Animal.species), joinedload(Animal.breed), joinedload(Animal.care_profile))
+            .order_by(Animal.is_active.desc(), Animal.name.asc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+        return animals
 
 
 @detail_router.get("/{animal_id}", response_model=AnimalResponse)
