@@ -77,7 +77,7 @@ class PublicEstanciaResponse(BaseModel):
 
 
 def _frontend_base() -> str:
-    return (os.getenv("FRONTEND_PUBLIC_URL") or "https://petsitting-by-cathy.vercel.app").rstrip("/")
+    return (os.getenv("FRONTEND_PUBLIC_URL") or "https://original-petsitting-by-cathy.vercel.app").rstrip("/")
 
 
 def _digits_phone(raw: Optional[str]) -> str:
