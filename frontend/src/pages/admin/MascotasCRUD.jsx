@@ -1515,6 +1515,44 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     </div>
                   )}
 
+                  {editingId ? (
+                    <div className="rounded-xl border border-red-100 bg-red-50/60 p-3 space-y-2">
+                      <p className="text-xs font-bold uppercase tracking-wide text-red-800">Acciones</p>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        {formData.is_active ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDeactivate(editingId, formData.name || 'esta mascota')}
+                            className="pet-btn pet-btn--secondary flex-1 px-3 py-2.5 text-sm inline-flex items-center justify-center gap-2 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100"
+                          >
+                            <Ban size={16} />
+                            Dar de baja
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleReactivate(editingId, formData.name || 'esta mascota')}
+                            className="pet-btn pet-btn--secondary flex-1 px-3 py-2.5 text-sm inline-flex items-center justify-center gap-2 border-emerald-300 text-emerald-900 bg-emerald-50 hover:bg-emerald-100"
+                          >
+                            <RotateCcw size={16} />
+                            Dar de alta
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handlePermanentDelete(editingId, formData.name || 'esta mascota')}
+                          className="pet-btn flex-1 px-3 py-2.5 text-sm font-semibold inline-flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 text-white border border-red-700 rounded-xl"
+                        >
+                          <Trash2 size={16} />
+                          Eliminar definitivo
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-red-800/80">
+                        Eliminar pide tu contraseña de admin y borra fotos del Storage. No se puede deshacer.
+                      </p>
+                    </div>
+                  ) : null}
+
                   <div className="pt-2 flex gap-3 sticky bottom-0 bg-white pb-2">
                     <button
                       type="button"
