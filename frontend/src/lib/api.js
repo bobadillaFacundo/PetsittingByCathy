@@ -46,11 +46,19 @@ export function authHeaders(extra = {}) {
 /** fetch que valida que la respuesta sea JSON (evita errores opacos con HTML de la PWA). */
 export async function apiFetch(path, options = {}) {
   const res = await fetch(apiUrl(path), options);
+  // 204/205: sin cuerpo (DELETE de mensajes, baja, etc.)
+  if (res.status === 204 || res.status === 205) {
+    return res;
+  }
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     const text = await res.text();
     if (text.trimStart().startsWith('<!')) {
       throw new Error('La API no respondió correctamente. Recargá la página (Ctrl+Shift+R).');
+    }
+    // Respuesta vacía en 2xx también es válida
+    if (res.ok && !text.trim()) {
+      return res;
     }
     throw new Error(text || `Error HTTP ${res.status}`);
   }

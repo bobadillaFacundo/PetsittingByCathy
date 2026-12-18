@@ -444,7 +444,7 @@ def update_owner_message(
     return _msg_to_response(row)
 
 
-@router.delete("/{animal_id}/owner-share/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{animal_id}/owner-share/messages/{message_id}")
 def delete_owner_message(
     animal_id: int,
     message_id: int,
@@ -462,4 +462,5 @@ def delete_owner_message(
     _delete_message_image(row.image_url)
     db.delete(row)
     db.commit()
-    return None
+    # JSON (no 204): el front exige application/json en authFetch
+    return {"ok": True, "deleted_id": message_id}

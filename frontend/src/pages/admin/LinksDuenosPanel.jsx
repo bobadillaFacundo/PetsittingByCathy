@@ -363,9 +363,11 @@ export default function LinksDuenosPanel() {
         `/animals/${selected.animal_id}/owner-share/messages/${msg.id}`,
         { method: 'DELETE' }
       );
-      if (!res.ok && res.status !== 204) {
+      if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail || 'No se pudo borrar');
+        throw new Error(
+          typeof body.detail === 'string' ? body.detail : 'No se pudo borrar'
+        );
       }
       await loadMessages(selected.animal_id);
     } catch (err) {
