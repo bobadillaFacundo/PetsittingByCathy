@@ -30,6 +30,8 @@ export default function AuditoriaPanel() {
   const [filterDateEnd, setFilterDateEnd] = useState('');
   const [filterColor, setFilterColor] = useState('Todos'); // Todos | green | yellow | red
   const [chartGranularity, setChartGranularity] = useState('semana'); // semana | mes
+  /** Cuántos meses de historia mostrar (gráfico + filtro por defecto). */
+  const [periodMonths, setPeriodMonths] = useState(3); // 1 | 3 | 6 | 12 | 24
   const [weatherData, setWeatherData] = useState(null);
   const [loadingWeather, setLoadingWeather] = useState(false);
   const [colorRules, setColorRules] = useState([]);
@@ -108,11 +110,26 @@ export default function AuditoriaPanel() {
     clearSymptomFilter();
   };
 
+  const applyPeriodMonths = (months) => {
+    setPeriodMonths(months);
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth() - (months - 1), 1);
+    const toIso = (d) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+    setFilterDateStart(toIso(start));
+    setFilterDateEnd(toIso(end));
+    clearSymptomFilter();
+  };
+
   const fetchReports = async () => {
     setIsLoading(true);
     try {
       const [reportsRes, animalsRes, rulesRes] = await Promise.all([
-        authFetch('/reports/all?limit=300'),
+        authFetch('/reports/all?limit=2000'),
         authFetch('/animals'),
         authFetch('/catalogs/color-rules'),
       ]);
@@ -142,7 +159,9 @@ export default function AuditoriaPanel() {
   };
 
   useEffect(() => {
+    applyPeriodMonths(3);
     fetchReports();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- carga inicial
   }, []);
 
   useEffect(() => {
@@ -197,7 +216,7 @@ export default function AuditoriaPanel() {
       if (filterDateStart && filterDateEnd) {
         matchDate = reportDate >= filterDateStart && reportDate <= filterDateEnd;
       } else if (filterDateStart) {
-        matchDate = reportDate === filterDateStart;
+        matchDate = reportDate >= filterDateStart;
       } else if (filterDateEnd) {
         matchDate = reportDate <= filterDateEnd;
       }
@@ -225,10 +244,17 @@ export default function AuditoriaPanel() {
 
   /** Avance temporal: reportes por semana/mes con semáforo (normal / atención / alerta). */
   const evolutionChart = useMemo(() => {
-    const base =
-      filterAnimal === 'Todas'
-        ? reports
-        : reports.filter((r) => r.animal_name === filterAnimal);
+    const rangeEnd = new Date();
+    rangeEnd.setHours(23, 59, 59, 999);
+    const rangeStart = new Date(rangeEnd.getFullYear(), rangeEnd.getMonth() - (periodMonths - 1), 1);
+    rangeStart.setHours(0, 0, 0, 0);
+
+    const base = reports.filter((r) => {
+      if (filterAnimal !== 'Todas' && r.animal_name !== filterAnimal) return false;
+      const dt = new Date(r.created_at);
+      if (Number.isNaN(dt.getTime())) return false;
+      return dt >= rangeStart && dt <= rangeEnd;
+    });
 
     const startOfWeekMon = (d) => {
       const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -288,8 +314,26 @@ export default function AuditoriaPanel() {
       else row.normal += 1;
     });
 
+    // Rellenar meses/semanas vacíos del periodo elegido para ver varios ejes aunque no haya reportes.
+    if (chartGranularity === 'mes') {
+      for (let i = periodMonths - 1; i >= 0; i -= 1) {
+        const d = new Date(rangeEnd.getFullYear(), rangeEnd.getMonth() - i, 1);
+        const key = bucketKey(d);
+        if (!buckets.has(key)) {
+          buckets.set(key, {
+            key,
+            label: bucketLabel(key),
+            reportes: 0,
+            normal: 0,
+            atencion: 0,
+            alerta: 0,
+          });
+        }
+      }
+    }
+
     const sorted = [...buckets.values()].sort((a, b) => a.key.localeCompare(b.key));
-    const limit = chartGranularity === 'mes' ? 6 : 8;
+    const limit = chartGranularity === 'mes' ? periodMonths : Math.min(periodMonths * 5, 52);
     const slice = sorted.slice(-limit).map((row) => ({
       ...row,
       bienestar: row.reportes
@@ -317,8 +361,9 @@ export default function AuditoriaPanel() {
       trend,
       lastBienestar: last?.bienestar ?? null,
       lastLabel: last?.label ?? null,
+      periodMonths,
     };
-  }, [reports, filterAnimal, chartGranularity, colorRules, mascotas]);
+  }, [reports, filterAnimal, chartGranularity, periodMonths, colorRules, mascotas]);
 
   return (
     <div className="space-y-6 md:space-y-8 animate-fade-in-up pb-24 md:pb-0">
@@ -414,29 +459,48 @@ export default function AuditoriaPanel() {
                 ))}
               </select>
             </label>
-            <div className="inline-flex rounded-2xl bg-black/20 p-1 ring-1 ring-white/10 self-start">
-              <button
-                type="button"
-                onClick={() => setChartGranularity('semana')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-bold transition ${
-                  chartGranularity === 'semana'
-                    ? 'bg-teal-300 text-teal-950 shadow'
-                    : 'text-teal-100/80 hover:bg-white/5'
-                }`}
-              >
-                Semana
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartGranularity('mes')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-bold transition ${
-                  chartGranularity === 'mes'
-                    ? 'bg-teal-300 text-teal-950 shadow'
-                    : 'text-teal-100/80 hover:bg-white/5'
-                }`}
-              >
-                Mes
-              </button>
+            <div className="flex flex-col sm:flex-row gap-2 self-start">
+              <div className="inline-flex rounded-2xl bg-black/20 p-1 ring-1 ring-white/10">
+                <button
+                  type="button"
+                  onClick={() => setChartGranularity('semana')}
+                  className={`px-4 py-2.5 rounded-xl text-xs font-bold transition ${
+                    chartGranularity === 'semana'
+                      ? 'bg-teal-300 text-teal-950 shadow'
+                      : 'text-teal-100/80 hover:bg-white/5'
+                  }`}
+                >
+                  Semana
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartGranularity('mes')}
+                  className={`px-4 py-2.5 rounded-xl text-xs font-bold transition ${
+                    chartGranularity === 'mes'
+                      ? 'bg-teal-300 text-teal-950 shadow'
+                      : 'text-teal-100/80 hover:bg-white/5'
+                  }`}
+                >
+                  Mes
+                </button>
+              </div>
+              <div className="inline-flex flex-wrap rounded-2xl bg-black/20 p-1 ring-1 ring-white/10 gap-0.5">
+                {[1, 3, 6, 12, 24].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => applyPeriodMonths(m)}
+                    className={`px-2.5 py-2.5 rounded-xl text-[11px] font-bold transition whitespace-nowrap ${
+                      periodMonths === m
+                        ? 'bg-white text-teal-950 shadow'
+                        : 'text-teal-100/80 hover:bg-white/5'
+                    }`}
+                    title={`Últimos ${m} mes${m === 1 ? '' : 'es'}`}
+                  >
+                    {m === 1 ? '1 mes' : `${m} m`}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -583,7 +647,7 @@ export default function AuditoriaPanel() {
             {evolutionChart.totalReports} reporte{evolutionChart.totalReports !== 1 ? 's' : ''} en total
             {filterAnimal !== 'Todas' ? ` de ${filterAnimal}` : ''}
             {evolutionChart.periods > 0
-              ? ` · mostrando ${evolutionChart.periods} ${chartGranularity === 'semana' ? 'semanas' : 'meses'}`
+              ? ` · mostrando ${evolutionChart.periods} ${chartGranularity === 'semana' ? 'semanas' : 'meses'} (periodo ${periodMonths} mes${periodMonths === 1 ? '' : 'es'})`
               : ''}
             . El % de bienestar es la proporción de reportes “normales” en cada período.
           </p>
@@ -641,6 +705,24 @@ export default function AuditoriaPanel() {
               ))}
             </div>
 
+            <div className="flex flex-wrap items-center gap-1.5 w-full">
+              <span className="text-xs font-bold text-gray-500 uppercase tracking-wide mr-1">Periodo:</span>
+              {[1, 3, 6, 12, 24].map((m) => (
+                <button
+                  key={`hist-${m}`}
+                  type="button"
+                  onClick={() => applyPeriodMonths(m)}
+                  className={`px-2.5 py-1.5 rounded-full text-xs font-bold border transition-colors ${
+                    periodMonths === m
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-white text-gray-600 border-gray-200 hover:border-indigo-300'
+                  }`}
+                >
+                  {m === 1 ? '1 mes' : `${m} meses`}
+                </button>
+              ))}
+            </div>
+
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full">
             <label className="flex flex-col gap-1 min-w-0 flex-1 sm:flex-initial">
               <span className="text-xs font-bold text-black sm:hidden">Desde</span>
@@ -670,8 +752,7 @@ export default function AuditoriaPanel() {
               {(filterDateStart || filterDateEnd || filterColor !== 'Todos') && (
                 <button
                   onClick={() => {
-                    setFilterDateStart('');
-                    setFilterDateEnd('');
+                    applyPeriodMonths(3);
                     setFilterColor('Todos');
                     clearSymptomFilter();
                   }}
