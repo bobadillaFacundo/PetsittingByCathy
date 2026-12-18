@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Pencil, Trash2, Plus, X, Save, Syringe, FileText, UserCircle, BookHeart, RotateCcw, StickyNote } from 'lucide-react';
+import { Pencil, Trash2, Plus, X, Save, Syringe, FileText, UserCircle, BookHeart, RotateCcw, StickyNote, MessageCircle, Link2 } from 'lucide-react';
 import DesparasitacionesTab from './DesparasitacionesTab';
 import LaboratoriosTab from './LaboratoriosTab';
 import LibretaTab from './LibretaTab';
@@ -82,6 +82,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   
   const [formData, setFormData] = useState(() => emptyForm(daycareOnly));
   const [saving, setSaving] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
   const formDirtyRef = useRef(false);
   const loadSeqRef = useRef(0);
   const fetchAbortRef = useRef(null);
@@ -100,6 +101,39 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   const sectionSubtitle = subtitle || (daycareOnly
     ? 'Vet, baño y servicios sin estadía permanente'
     : 'Pacientes con estadía / reserva');
+
+  const shareWithWhatsApp = async () => {
+    if (!editingId || !daycareOnly) return;
+    const phone = String(formData.contact_phone || '').replace(/\D/g, '');
+    if (!phone) {
+      alert('Cargá y guardá el teléfono del dueño antes de compartir.');
+      return;
+    }
+    if (formDirtyRef.current) {
+      alert('Guardá la ficha primero para que el teléfono quede guardado.');
+      return;
+    }
+    setShareBusy(true);
+    try {
+      const res = await authFetch(`/animals/${editingId}/owner-share`, { method: 'POST' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(typeof body.detail === 'string' ? body.detail : 'No se pudo generar el link');
+      }
+      const info = await res.json();
+      if (info.whatsapp_url) {
+        window.open(info.whatsapp_url, '_blank', 'noopener,noreferrer');
+      } else {
+        const url = `${window.location.origin}${info.share_path}`;
+        await navigator.clipboard.writeText(url).catch(() => {});
+        alert(`Link generado (sin WhatsApp):\n${url}`);
+      }
+    } catch (err) {
+      alert(err.message || 'Error al compartir');
+    } finally {
+      setShareBusy(false);
+    }
+  };
 
   useEffect(() => {
     setSelectedSpeciesId(null);
@@ -1161,9 +1195,22 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <label className="block text-sm font-bold text-amber-900 mb-1">Contacto (nombre)</label>
                         <input value={formData.contact_name} onChange={(e) => setFormField({ contact_name: e.target.value })} className="pet-input text-base bg-white w-full" />
                       </div>
-                      <div>
-                        <label className="block text-sm font-bold text-amber-900 mb-1">Teléfono</label>
-                        <input value={formData.contact_phone} onChange={(e) => setFormField({ contact_phone: e.target.value })} className="pet-input text-base bg-white w-full" />
+                      <div className={daycareOnly ? 'rounded-xl ring-2 ring-teal-300 bg-teal-50/50 p-2 -m-1' : undefined}>
+                        <label className="block text-sm font-bold text-amber-900 mb-1">
+                          Teléfono{daycareOnly ? ' del dueño *' : ''}
+                        </label>
+                        <input
+                          type="tel"
+                          value={formData.contact_phone}
+                          onChange={(e) => setFormField({ contact_phone: e.target.value })}
+                          className="pet-input text-base bg-white w-full"
+                          placeholder={daycareOnly ? 'Ej. 11 5555-5555' : ''}
+                        />
+                        {daycareOnly && (
+                          <p className="text-[11px] text-teal-800 mt-1">
+                            Necesario para compartir el seguimiento por WhatsApp.
+                          </p>
+                        )}
                       </div>
                       <div>
                         <label className="block text-sm font-bold text-amber-900 mb-1">Email</label>
@@ -1174,6 +1221,26 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <input value={formData.contact_notes} onChange={(e) => setFormField({ contact_notes: e.target.value })} className="pet-input text-base bg-white w-full" placeholder="Horario, familiar, etc." />
                       </div>
                     </div>
+
+                    {daycareOnly && editingId && (
+                      <div className="rounded-xl border border-teal-200 bg-teal-50 p-3 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <Link2 className="text-teal-700 shrink-0 mt-0.5" size={18} />
+                          <p className="text-sm text-teal-950">
+                            Generá un link temporal para el dueño y abrilo en WhatsApp con un mensaje listo.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={shareWithWhatsApp}
+                          disabled={shareBusy}
+                          className="pet-btn pet-btn--primary px-4 py-2 text-sm shrink-0 bg-emerald-600 hover:bg-emerald-700 border-emerald-700"
+                        >
+                          <MessageCircle size={16} />
+                          {shareBusy ? 'Generando…' : 'Compartir WhatsApp'}
+                        </button>
+                      </div>
+                    )}
 
                     <div>
                       <label className="block text-sm font-bold text-amber-900 mb-1">Otras notas de cuidado</label>

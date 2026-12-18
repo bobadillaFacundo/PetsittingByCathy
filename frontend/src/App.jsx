@@ -6,6 +6,7 @@ import Login from './pages/Login';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import InstallPrompt from './components/InstallPrompt';
 import CalendarioPanel from './pages/admin/CalendarioPanel';
+import EstanciaPublica from './pages/EstanciaPublica';
 import { clearSession, isAuthenticated } from './lib/auth';
 
 function ProtectedRoute({ children }) {
@@ -150,7 +151,7 @@ function AuthenticatedShell() {
     return <Navigate to="/login" replace />;
   }
 
-  if (!isAdminRoute && pathname !== '/') {
+  if (!isAdminRoute && pathname !== '/' && !pathname.startsWith('/estancia/')) {
     return <Navigate to="/" replace />;
   }
 
@@ -180,6 +181,7 @@ function App() {
       <InstallPrompt />
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/estancia/:token" element={<EstanciaPublica />} />
         <Route
           path="*"
           element={

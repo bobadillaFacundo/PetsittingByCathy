@@ -544,6 +544,22 @@ def migrate():
             run_ddl("ALTER TABLE vaccines ADD COLUMN IF NOT EXISTS document_url VARCHAR")
             print("  OK vaccines.document_url")
 
+        # --- Portal dueño (guardería): token + nota pública ---
+        inspector = inspect(engine)
+        if table_exists(inspector, "animals"):
+            if not column_exists(inspector, "animals", "owner_share_token"):
+                print("Agregando animals.owner_share_token...")
+                run_ddl("ALTER TABLE animals ADD COLUMN IF NOT EXISTS owner_share_token VARCHAR")
+                run_ddl(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_animals_owner_share_token "
+                    "ON animals (owner_share_token)"
+                )
+                print("  OK animals.owner_share_token")
+            if not column_exists(inspector, "animals", "owner_public_note"):
+                print("Agregando animals.owner_public_note...")
+                run_ddl("ALTER TABLE animals ADD COLUMN IF NOT EXISTS owner_public_note TEXT")
+                print("  OK animals.owner_public_note")
+
         from src.services.tag_helpers import ensure_optional_tag_sets
         print("Verificando conjuntos opcionales (Peso)...")
         ensure_optional_tag_sets(db)
