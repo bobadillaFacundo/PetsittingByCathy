@@ -8,6 +8,7 @@ EXPENSE_CATEGORIES = (
     "desparasitacion_interna",
     "desparasitacion_externa",
     "veterinario",
+    "guarderia",
     "comida",
     "supermercado",
     "personal",

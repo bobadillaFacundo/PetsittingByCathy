@@ -30,6 +30,7 @@ const CATEGORY_LABELS = {
   desparasitacion_externa: 'Desparasitación externa',
   desparasitacion: 'Desparasitación (legado)',
   veterinario: 'Veterinario',
+  guarderia: 'Guardería',
   comida: 'Comida',
   supermercado: 'Supermercado',
   personal: 'Personal',
@@ -44,6 +45,7 @@ const CATEGORY_OPTIONS = [
   'desparasitacion_interna',
   'desparasitacion_externa',
   'veterinario',
+  'guarderia',
   'comida',
   'supermercado',
   'personal',
@@ -58,6 +60,7 @@ const CATEGORY_COLORS = {
   desparasitacion_interna: '#6366f1',
   desparasitacion_externa: '#8b5cf6',
   veterinario: '#ef4444',
+  guarderia: '#14b8a6',
   comida: '#f59e0b',
   supermercado: '#fb923c',
   personal: '#ec4899',
@@ -67,6 +70,18 @@ const CATEGORY_COLORS = {
   arreglos: '#a855f7',
   otros: '#94a3b8',
 };
+
+const CATEGORIES_WITH_ANIMAL = new Set([
+  'desparasitacion_interna',
+  'desparasitacion_externa',
+  'desparasitacion',
+  'veterinario',
+  'guarderia',
+]);
+
+function allowsAnimal(category) {
+  return CATEGORIES_WITH_ANIMAL.has(category);
+}
 
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -204,12 +219,13 @@ export default function GastosPanel() {
     }
     setSaving(true);
     try {
+      const withAnimal = allowsAnimal(form.category);
       const body = {
         date: form.date,
         category: form.category,
         amount,
         notes: form.notes?.trim() || null,
-        animal_id: form.animal_id ? Number(form.animal_id) : null,
+        animal_id: withAnimal && form.animal_id ? Number(form.animal_id) : null,
       };
       const res = await authFetch(editingId ? `/expenses/${editingId}` : '/expenses', {
         method: editingId ? 'PUT' : 'POST',
@@ -510,26 +526,37 @@ export default function GastosPanel() {
                     required
                     className="pet-input w-full mt-0.5 py-2 text-sm"
                     value={form.category}
-                    onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+                    onChange={(e) => {
+                      const category = e.target.value;
+                      setForm((f) => ({
+                        ...f,
+                        category,
+                        animal_id: allowsAnimal(category) ? f.animal_id : '',
+                      }));
+                    }}
                   >
                     {CATEGORY_OPTIONS.map((id) => (
                       <option key={id} value={id}>{CATEGORY_LABELS[id]}</option>
                     ))}
                   </select>
                 </label>
-                <label className="block text-sm">
+                <label className={`block text-sm ${allowsAnimal(form.category) ? '' : 'opacity-50'}`}>
                   <span className="text-[11px] font-bold text-gray-500">Mascota (opcional)</span>
                   <select
                     className="pet-input w-full mt-0.5 py-2 text-sm"
-                    value={form.animal_id}
+                    value={allowsAnimal(form.category) ? form.animal_id : ''}
+                    disabled={!allowsAnimal(form.category)}
                     onChange={(e) => setForm((f) => ({ ...f, animal_id: e.target.value }))}
                   >
-                    <option value="">Ninguna / gasto general</option>
-                    {animals.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}{a.species?.name ? ` (${a.species.name})` : ''}
-                      </option>
-                    ))}
+                    <option value="">
+                      {allowsAnimal(form.category) ? 'Ninguna / gasto general' : 'No aplica a esta categoría'}
+                    </option>
+                    {allowsAnimal(form.category) &&
+                      animals.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}{a.species?.name ? ` (${a.species.name})` : ''}
+                        </option>
+                      ))}
                   </select>
                 </label>
                 <label className="block text-sm">

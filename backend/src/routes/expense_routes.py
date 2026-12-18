@@ -23,15 +23,31 @@ from src.timezone_ar import today_ar
 
 router = APIRouter(prefix="/expenses", tags=["Expenses"])
 
+CATEGORIES_WITH_ANIMAL = frozenset(
+    {
+        "desparasitacion_interna",
+        "desparasitacion_externa",
+        "desparasitacion",
+        "veterinario",
+        "guarderia",
+    }
+)
+
 
 def _validate_category(category: str) -> str:
     key = (category or "").strip().lower()
-    if key not in EXPENSE_CATEGORIES:
+    if key not in EXPENSE_CATEGORIES and key != "desparasitacion":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Categoría inválida. Usá: {', '.join(EXPENSE_CATEGORIES)}",
         )
     return key
+
+
+def _resolve_animal_id(category: str, animal_id: Optional[int]) -> Optional[int]:
+    if category not in CATEGORIES_WITH_ANIMAL:
+        return None
+    return animal_id
 
 
 def _to_response(row: Expense) -> ExpenseResponse:
@@ -74,6 +90,7 @@ def list_categories(current_admin: User = Depends(get_current_admin)):
         "desparasitacion_interna": "Desparasitación interna",
         "desparasitacion_externa": "Desparasitación externa",
         "veterinario": "Veterinario",
+        "guarderia": "Guardería",
         "comida": "Comida",
         "supermercado": "Supermercado",
         "personal": "Personal",
@@ -246,8 +263,9 @@ def create_expense(
     current_admin: User = Depends(get_current_admin),
 ):
     category = _validate_category(data.category)
-    if data.animal_id is not None:
-        animal = db.query(Animal).filter(Animal.id == data.animal_id).first()
+    animal_id = _resolve_animal_id(category, data.animal_id)
+    if animal_id is not None:
+        animal = db.query(Animal).filter(Animal.id == animal_id).first()
         if not animal:
             raise HTTPException(status_code=404, detail="Mascota no encontrada")
     row = Expense(
@@ -255,7 +273,7 @@ def create_expense(
         category=category,
         amount=float(data.amount),
         notes=(data.notes or "").strip() or None,
-        animal_id=data.animal_id,
+        animal_id=animal_id,
         created_by=current_admin.id,
     )
     db.add(row)
@@ -282,10 +300,14 @@ def update_expense(
     payload = data.model_dump(exclude_unset=True)
     if "category" in payload and payload["category"] is not None:
         payload["category"] = _validate_category(payload["category"])
-    if "animal_id" in payload and payload["animal_id"] is not None:
-        animal = db.query(Animal).filter(Animal.id == payload["animal_id"]).first()
-        if not animal:
-            raise HTTPException(status_code=404, detail="Mascota no encontrada")
+    category = payload.get("category", row.category)
+    if "animal_id" in payload or "category" in payload:
+        animal_id = _resolve_animal_id(category, payload.get("animal_id", row.animal_id))
+        if animal_id is not None:
+            animal = db.query(Animal).filter(Animal.id == animal_id).first()
+            if not animal:
+                raise HTTPException(status_code=404, detail="Mascota no encontrada")
+        payload["animal_id"] = animal_id
     if "notes" in payload and payload["notes"] is not None:
         payload["notes"] = payload["notes"].strip() or None
     if "amount" in payload and payload["amount"] is not None:
