@@ -75,6 +75,8 @@ def list_categories(current_admin: User = Depends(get_current_admin)):
         "desparasitacion_externa": "Desparasitación externa",
         "veterinario": "Veterinario",
         "comida": "Comida",
+        "supermercado": "Supermercado",
+        "personal": "Personal",
         "agua": "Agua",
         "luz": "Luz",
         "corta_pasto": "Cortar pasto",
