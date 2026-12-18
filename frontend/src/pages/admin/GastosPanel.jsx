@@ -267,16 +267,16 @@ export default function GastosPanel() {
       : `${delta >= 0 ? '+' : ''}${delta.toFixed(0)}% vs mes ant.`;
 
   return (
-    <div className="pet-panel overflow-hidden animate-fade-in-up space-y-6">
-      <div className="pet-panel-header">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="pet-panel animate-fade-in-up !overflow-visible">
+      <div className="pet-panel-header items-start sm:items-center">
+        <div className="flex items-center gap-3 min-w-0 flex-1 w-full sm:w-auto">
           <div className="bg-emerald-100 p-2.5 rounded-xl text-emerald-700 shrink-0">
             <Wallet size={24} />
           </div>
-          <div className="min-w-0">
-            <h2 className="text-xl font-bold text-gray-800">Gastos</h2>
-            <p className="text-sm text-gray-500 font-medium mt-1">
-              Desparasitación interna/externa, vet, comida, servicios, pasto, arreglos y otros.
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold text-gray-800">Gastos</h2>
+            <p className="text-xs sm:text-sm text-gray-500 font-medium mt-1">
+              Desparasitación, vet, comida, servicios y otros.
             </p>
           </div>
         </div>
@@ -291,7 +291,8 @@ export default function GastosPanel() {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-3 items-end px-1">
+      <div className="p-3 sm:p-4 md:p-6 space-y-5 pb-[calc(6rem+var(--safe-bottom))] md:pb-6">
+      <div className="flex flex-wrap gap-3 items-end">
         <label className="text-sm">
           <span className="block text-xs font-bold text-gray-500 mb-1">Mes</span>
           <select
@@ -365,7 +366,9 @@ export default function GastosPanel() {
           <p className="mt-2 text-xl font-black text-gray-900">
             {summary?.top_category ? (CATEGORY_LABELS[summary.top_category] || summary.top_category) : '—'}
           </p>
-          <p className="text-xs text-gray-500 mt-1 line-clamp-2">{trends?.insight || summary?.insight}</p>
+          <p className="text-xs text-gray-500 mt-1">
+            {summary?.by_category?.[0] ? money(summary.by_category[0].total) : '—'}
+          </p>
         </div>
       </div>
 
@@ -421,7 +424,48 @@ export default function GastosPanel() {
           <h3 className="text-sm font-bold text-gray-700">Movimientos</h3>
           {loading && <span className="text-xs text-gray-400">Cargando…</span>}
         </div>
-        <div className="overflow-x-auto">
+
+        {/* Móvil: tarjetas con toda la info */}
+        <div className="md:hidden divide-y divide-gray-100">
+          {items.length === 0 && !loading && (
+            <p className="px-4 py-10 text-center text-gray-400 text-sm">No hay gastos en este periodo</p>
+          )}
+          {items.map((row) => (
+            <div key={row.id} className="px-4 py-3 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs text-gray-500">{String(row.date).slice(0, 10)}</p>
+                  <span
+                    className="inline-flex mt-1 px-2 py-0.5 rounded-lg text-xs font-semibold text-white"
+                    style={{ background: CATEGORY_COLORS[row.category] || '#64748b' }}
+                  >
+                    {CATEGORY_LABELS[row.category] || row.category}
+                  </span>
+                </div>
+                <p className="font-bold text-gray-900 whitespace-nowrap">{money(row.amount)}</p>
+              </div>
+              {row.animal_name ? (
+                <p className="text-sm text-gray-700">
+                  <span className="text-gray-500">Mascota:</span> {row.animal_name}
+                </p>
+              ) : null}
+              {row.notes ? (
+                <p className="text-sm text-gray-600 whitespace-pre-wrap break-words">{row.notes}</p>
+              ) : null}
+              <div className="flex gap-1 justify-end">
+                <button type="button" onClick={() => openEdit(row)} className="p-2 rounded-lg hover:bg-indigo-50 text-indigo-600" title="Editar">
+                  <Pencil size={16} />
+                </button>
+                <button type="button" onClick={() => handleDelete(row)} className="p-2 rounded-lg hover:bg-red-50 text-red-600" title="Eliminar">
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop: tabla */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
               <tr>
@@ -443,8 +487,8 @@ export default function GastosPanel() {
               )}
               {items.map((row) => (
                 <tr key={row.id} className="border-t border-gray-100 hover:bg-gray-50/80">
-                  <td className="px-4 py-3 whitespace-nowrap">{String(row.date).slice(0, 10)}</td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 whitespace-nowrap align-top">{String(row.date).slice(0, 10)}</td>
+                  <td className="px-4 py-3 align-top">
                     <span
                       className="inline-flex px-2 py-0.5 rounded-lg text-xs font-semibold text-white"
                       style={{ background: CATEGORY_COLORS[row.category] || '#64748b' }}
@@ -452,12 +496,12 @@ export default function GastosPanel() {
                       {CATEGORY_LABELS[row.category] || row.category}
                     </span>
                   </td>
-                  <td className="px-4 py-3 font-semibold whitespace-nowrap">{money(row.amount)}</td>
-                  <td className="px-4 py-3 text-gray-600">{row.animal_name || '—'}</td>
-                  <td className="px-4 py-3 text-gray-500 max-w-[12rem] truncate" title={row.notes || ''}>
+                  <td className="px-4 py-3 font-semibold whitespace-nowrap align-top">{money(row.amount)}</td>
+                  <td className="px-4 py-3 text-gray-600 align-top">{row.animal_name || '—'}</td>
+                  <td className="px-4 py-3 text-gray-600 align-top max-w-xs whitespace-pre-wrap break-words">
                     {row.notes || '—'}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 align-top">
                     <div className="flex gap-1 justify-end">
                       <button type="button" onClick={() => openEdit(row)} className="p-2 rounded-lg hover:bg-indigo-50 text-indigo-600" title="Editar">
                         <Pencil size={16} />
@@ -472,6 +516,7 @@ export default function GastosPanel() {
             </tbody>
           </table>
         </div>
+      </div>
       </div>
 
       {modalOpen &&
