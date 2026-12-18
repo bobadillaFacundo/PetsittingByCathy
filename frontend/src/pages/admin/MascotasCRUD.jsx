@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Pencil, Trash2, Plus, X, Save, Syringe, FileText, UserCircle, BookHeart, RotateCcw, StickyNote, MessageCircle, Link2, Camera, PawPrint } from 'lucide-react';
+import { Pencil, Trash2, Plus, X, Save, Syringe, FileText, UserCircle, BookHeart, RotateCcw, StickyNote, MessageCircle, Link2, Camera, PawPrint, Ban } from 'lucide-react';
 import DesparasitacionesTab from './DesparasitacionesTab';
 import LaboratoriosTab from './LaboratoriosTab';
 import LibretaTab from './LibretaTab';
@@ -500,20 +500,56 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
     }
   };
 
-  const handleDelete = async (id, name) => {
-    if (window.confirm(`¿Dar de baja a ${name}? Seguirá visible aquí para reactivar o ver su historial; no aparecerá en la guardia.`)) {
-      try {
-        const res = await authFetch(`/animals/${id}`, {
-          method: 'DELETE',
-        });
-        if (res.ok) {
-          fetchMascotas();
-        } else {
-          alert("Error al dar de baja la mascota.");
-        }
-      } catch (err) {
-        console.error(err);
+  const handleDeactivate = async (id, name) => {
+    if (
+      !window.confirm(
+        `¿Dar de baja a ${name}? Seguirá visible aquí para reactivar o ver su historial; no aparecerá en la guardia.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await authFetch(`/animals/${id}`, { method: 'DELETE' });
+      if (res.ok || res.status === 204) {
+        if (editingId === id) setIsModalOpen(false);
+        fetchMascotas();
+      } else {
+        alert('Error al dar de baja la mascota.');
       }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handlePermanentDelete = async (id, name) => {
+    if (
+      !window.confirm(
+        `¿ELIMINAR DEFINITIVAMENTE a ${name}?\n\nSe borran sus fotos y no se puede deshacer.`
+      )
+    ) {
+      return;
+    }
+    const password = window.prompt('Confirmá con tu contraseña de admin:');
+    if (password == null) return;
+    if (!String(password).trim()) {
+      alert('Tenés que ingresar la contraseña.');
+      return;
+    }
+    try {
+      const res = await authFetch(`/animals/${id}/permanent-delete`, {
+        method: 'POST',
+        body: JSON.stringify({ password: String(password) }),
+      });
+      if (res.ok || res.status === 204) {
+        if (editingId === id) setIsModalOpen(false);
+        fetchMascotas();
+      } else {
+        const body = await res.json().catch(() => ({}));
+        alert(typeof body.detail === 'string' ? body.detail : 'No se pudo eliminar.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error al eliminar la mascota.');
     }
   };
 
@@ -527,7 +563,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
       if (res.ok) {
         fetchMascotas();
       } else {
-        alert("Error al reactivar la mascota.");
+        alert('Error al reactivar la mascota.');
       }
     } catch (err) {
       console.error(err);
@@ -698,16 +734,16 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                       <Pencil size={18} />
                     </button>
                     {m.is_active ? (
-                      <button 
+                      <button
                         type="button"
-                        onClick={(e) => { e.stopPropagation(); handleDelete(m.id, m.name); }}
+                        onClick={(e) => { e.stopPropagation(); handleDeactivate(m.id, m.name); }}
                         className="pet-icon-btn pet-icon-btn--red p-3"
                         title="Dar de baja"
                       >
-                        <Trash2 size={18} />
+                        <Ban size={18} />
                       </button>
                     ) : (
-                      <button 
+                      <button
                         type="button"
                         onClick={(e) => { e.stopPropagation(); handleReactivate(m.id, m.name); }}
                         className="pet-icon-btn pet-icon-btn--green p-3"
@@ -716,6 +752,14 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <RotateCcw size={18} />
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handlePermanentDelete(m.id, m.name); }}
+                      className="pet-icon-btn p-3 text-red-700 bg-red-50 hover:bg-red-100 border border-red-200"
+                      title="Eliminar definitivo (pide contraseña)"
+                    >
+                      <Trash2 size={18} />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -826,16 +870,16 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <Pencil size={18} />
                       </button>
                       {m.is_active ? (
-                        <button 
+                        <button
                           type="button"
-                          onClick={(e) => { e.stopPropagation(); handleDelete(m.id, m.name); }}
+                          onClick={(e) => { e.stopPropagation(); handleDeactivate(m.id, m.name); }}
                           className="pet-icon-btn pet-icon-btn--red p-2"
                           title="Dar de baja"
                         >
-                          <Trash2 size={18} />
+                          <Ban size={18} />
                         </button>
                       ) : (
-                        <button 
+                        <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); handleReactivate(m.id, m.name); }}
                           className="pet-icon-btn pet-icon-btn--green p-2"
@@ -844,6 +888,14 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                           <RotateCcw size={18} />
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handlePermanentDelete(m.id, m.name); }}
+                        className="pet-icon-btn p-2 text-red-700 bg-red-50 hover:bg-red-100 border border-red-200"
+                        title="Eliminar definitivo (pide contraseña)"
+                      >
+                        <Trash2 size={18} />
+                      </button>
                     </td>
                   </tr>
                 ))}

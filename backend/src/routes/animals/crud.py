@@ -1,16 +1,146 @@
+from __future__ import annotations
+
+import json
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 
-from src.auth import get_current_user, get_current_admin, ensure_admin_for_inactive
+from src.auth import get_current_user, get_current_admin, ensure_admin_for_inactive, verify_password
 from src.database.session import get_db
 from src.dtos.animal_dto import AnimalCreate, AnimalResponse, AnimalUpdate, split_care_profile
-from src.models.models import Animal, AnimalCareProfile
+from src.models.models import (
+    Animal,
+    AnimalCareProfile,
+    AnimalDiagnosis,
+    AnimalMedication,
+    AnimalObservation,
+    Attachment,
+    CriticalAlert,
+    Expense,
+    Report,
+    ReportEvent,
+    ReportMedication,
+    Reservation,
+    User,
+)
 
 from .common import _load_animal
 
 PROFILE_PHOTO_FOLDER = "animal_photos"
+
+
+def _safe_storage_delete(url: Optional[str]) -> None:
+    if not url:
+        return
+    try:
+        from src.services.storage_service import delete_by_url
+
+        delete_by_url(url)
+    except Exception as e:
+        print(f"storage delete failed: {e}")
+
+
+def _purge_animal_photos(db: Session, animal: Animal) -> None:
+    """Borra del Storage foto de perfil, adjuntos multimedia y fotos de pertenencias."""
+    if animal.photo_url:
+        _safe_storage_delete(animal.photo_url)
+        animal.photo_url = None
+
+    attachments = db.query(Attachment).filter(Attachment.animal_id == animal.id).all()
+    for att in attachments:
+        _safe_storage_delete(att.file_url)
+
+    reservations = db.query(Reservation).filter(Reservation.animal_id == animal.id).all()
+    for res in reservations:
+        raw = (res.belongings_photos or "").strip()
+        if not raw:
+            continue
+        urls: list = []
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                urls = [u for u in parsed if isinstance(u, str)]
+            elif isinstance(parsed, str):
+                urls = [parsed]
+        except Exception:
+            urls = [raw]
+        for u in urls:
+            _safe_storage_delete(u)
+        res.belongings_photos = None
+
+
+def _hard_delete_animal(db: Session, animal: Animal) -> None:
+    """Elimina la mascota y sus fotos de Storage (no es baja suave)."""
+    animal_id = animal.id
+    _purge_animal_photos(db, animal)
+
+    from src.routes.animals.owner_share import clear_owner_share
+
+    clear_owner_share(db, animal)
+
+    # Reportes y dependencias
+    report_ids = [r.id for r in db.query(Report.id).filter(Report.animal_id == animal_id).all()]
+    if report_ids:
+        db.query(ReportMedication).filter(ReportMedication.report_id.in_(report_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(ReportEvent).filter(ReportEvent.report_id.in_(report_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(CriticalAlert).filter(CriticalAlert.report_id.in_(report_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(Attachment).filter(Attachment.report_id.in_(report_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(AnimalObservation).filter(AnimalObservation.report_id.in_(report_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(Report).filter(Report.id.in_(report_ids)).delete(synchronize_session=False)
+
+    db.query(CriticalAlert).filter(CriticalAlert.animal_id == animal_id).delete(
+        synchronize_session=False
+    )
+    db.query(Attachment).filter(Attachment.animal_id == animal_id).delete(
+        synchronize_session=False
+    )
+    db.query(AnimalObservation).filter(AnimalObservation.animal_id == animal_id).delete(
+        synchronize_session=False
+    )
+    db.query(AnimalDiagnosis).filter(AnimalDiagnosis.animal_id == animal_id).delete(
+        synchronize_session=False
+    )
+
+    # Medicaciones: primero report_medications por animal_medication, luego schedules (cascade) + meds
+    med_ids = [
+        m.id
+        for m in db.query(AnimalMedication.id).filter(AnimalMedication.animal_id == animal_id).all()
+    ]
+    if med_ids:
+        db.query(ReportMedication).filter(
+            ReportMedication.animal_medication_id.in_(med_ids)
+        ).delete(synchronize_session=False)
+        for med in (
+            db.query(AnimalMedication).filter(AnimalMedication.animal_id == animal_id).all()
+        ):
+            db.delete(med)
+
+    db.query(Expense).filter(Expense.animal_id == animal_id).update(
+        {Expense.animal_id: None}, synchronize_session=False
+    )
+
+    try:
+        from src.models.models import AiUsageLog
+
+        db.query(AiUsageLog).filter(AiUsageLog.animal_id == animal_id).update(
+            {AiUsageLog.animal_id: None}, synchronize_session=False
+        )
+    except Exception:
+        pass
+
+    db.delete(animal)
 
 detail_router = APIRouter()
 
@@ -197,16 +327,52 @@ def delete_animal_photo(
     return AnimalResponse.model_validate(loaded)
 
 
+class PermanentDeleteBody(BaseModel):
+    password: str = Field(..., min_length=1)
+
+
 @detail_router.delete("/{animal_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_animal(animal_id: int, db: Session = Depends(get_db), current_admin=Depends(get_current_admin)):
+def deactivate_animal(
+    animal_id: int,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin),
+):
+    """Baja normal: desactiva la mascota (se puede reactivar). Revoca portal del dueño."""
     db_animal = db.query(Animal).filter(Animal.id == animal_id).first()
     if not db_animal:
         raise HTTPException(status_code=404, detail="Animal no encontrado")
 
-    # Soft delete + revocar portal del dueño (limpia chat/fotos temporales)
     db_animal.is_active = False
     from src.routes.animals.owner_share import clear_owner_share
 
     clear_owner_share(db, db_animal)
     db.commit()
+    return None
+
+
+@detail_router.post("/{animal_id}/permanent-delete", status_code=status.HTTP_204_NO_CONTENT)
+def permanent_delete_animal(
+    animal_id: int,
+    body: PermanentDeleteBody,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin),
+):
+    """Eliminación definitiva: pide contraseña del admin; borra ficha y fotos del Storage."""
+    if not verify_password(body.password, current_admin.password_hash):
+        raise HTTPException(status_code=403, detail="Contraseña incorrecta")
+
+    db_animal = db.query(Animal).filter(Animal.id == animal_id).first()
+    if not db_animal:
+        raise HTTPException(status_code=404, detail="Animal no encontrado")
+
+    try:
+        _hard_delete_animal(db, db_animal)
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        print(f"hard delete animal {animal_id}: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"No se pudo eliminar la mascota: {e}",
+        ) from e
     return None
