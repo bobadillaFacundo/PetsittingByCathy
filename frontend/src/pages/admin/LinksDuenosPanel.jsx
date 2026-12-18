@@ -14,8 +14,54 @@ import {
   Eye,
   EyeOff,
   Send,
+  PawPrint,
+  Video,
+  FileText,
+  Loader2,
 } from 'lucide-react';
 import { authFetch, mediaUrl } from '../../lib/api';
+
+function isVideoMedia(msgOrFile) {
+  if (!msgOrFile) return false;
+  if (msgOrFile.media_type === 'video') return true;
+  if (typeof msgOrFile.type === 'string' && msgOrFile.type.startsWith('video/')) return true;
+  const url = (msgOrFile.image_url || msgOrFile.name || '').toLowerCase();
+  return ['.mp4', '.webm', '.mov', '.m4v', '.avi', '.mkv'].some((ext) => url.endsWith(ext));
+}
+
+function MediaPreview({ msg }) {
+  if (!msg?.image_url) return null;
+  const src = mediaUrl(msg.image_url);
+  if (isVideoMedia(msg)) {
+    return (
+      <video src={src} controls playsInline className="mt-2 max-h-56 w-full rounded-lg bg-black" />
+    );
+  }
+  return (
+    <a href={src} target="_blank" rel="noreferrer" className="block mt-2">
+      <img src={src} alt="" className="max-h-48 rounded-lg object-cover border border-white/80" />
+    </a>
+  );
+}
+
+function AnimalAvatar({ name, photoUrl, size = 'md' }) {
+  const box = size === 'sm' ? 'w-9 h-9' : 'w-11 h-11';
+  const icon = size === 'sm' ? 16 : 20;
+  if (photoUrl) {
+    return (
+      <img
+        src={mediaUrl(photoUrl)}
+        alt={name || ''}
+        className={`${box} rounded-xl object-cover border border-teal-100 shrink-0 bg-teal-50`}
+      />
+    );
+  }
+  return (
+    <div className={`${box} rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0`}>
+      <PawPrint size={icon} />
+    </div>
+  );
+}
 
 function absoluteShareUrl(path) {
   if (!path) return '';
@@ -50,8 +96,11 @@ export default function LinksDuenosPanel() {
   const [sending, setSending] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editBody, setEditBody] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [draftIsReport, setDraftIsReport] = useState(false);
   const galleryRef = useRef(null);
   const cameraRef = useRef(null);
+  const videoRef = useRef(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -100,6 +149,7 @@ export default function LinksDuenosPanel() {
   const openChat = async (row) => {
     setSelected(row);
     setDraft('');
+    setDraftIsReport(false);
     setPendingFile(null);
     setPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
@@ -148,8 +198,12 @@ export default function LinksDuenosPanel() {
 
   const pickFile = (file) => {
     if (!file) return;
-    if (!file.type?.startsWith('image/')) {
-      alert('Solo imágenes');
+    const ok =
+      file.type?.startsWith('image/') ||
+      file.type?.startsWith('video/') ||
+      isVideoMedia(file);
+    if (!ok) {
+      alert('Solo fotos o videos');
       return;
     }
     setPendingFile(file);
@@ -167,13 +221,14 @@ export default function LinksDuenosPanel() {
     });
     if (galleryRef.current) galleryRef.current.value = '';
     if (cameraRef.current) cameraRef.current.value = '';
+    if (videoRef.current) videoRef.current.value = '';
   };
 
   const sendMessage = async () => {
     if (!selected) return;
     const text = draft.trim();
     if (!text && !pendingFile) {
-      alert('Escribí un mensaje o adjuntá una foto');
+      alert('Escribí un mensaje o adjuntá una foto/video');
       return;
     }
     setSending(true);
@@ -181,7 +236,7 @@ export default function LinksDuenosPanel() {
       const form = new FormData();
       if (text) form.append('body', text);
       form.append('is_published', 'true');
-      if (pendingFile) form.append('image', pendingFile);
+      if (pendingFile) form.append('media', pendingFile);
       const res = await authFetch(`/animals/${selected.animal_id}/owner-share/messages`, {
         method: 'POST',
         body: form,
@@ -191,12 +246,67 @@ export default function LinksDuenosPanel() {
         throw new Error(body.detail || 'No se pudo enviar');
       }
       setDraft('');
+      setDraftIsReport(false);
       clearPending();
       await loadMessages(selected.animal_id);
     } catch (err) {
       alert(err.message || 'Error al enviar');
     } finally {
       setSending(false);
+    }
+  };
+
+  const generateReportDraft = async () => {
+    if (!selected) return;
+    setReportBusy(true);
+    try {
+      const res = await authFetch(
+        `/reports/daycare-stay-report/${selected.animal_id}?format=json`
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const fallback = [
+          `Informe de estadía — ${selected.animal_name}`,
+          `Fecha: ${new Date().toLocaleDateString('es-AR')}`,
+          '',
+          'Comida:',
+          'Pis / caca:',
+          'Ánimo / convivencia:',
+          'Medicación (si aplica):',
+          'Notas para el dueño:',
+          '',
+          '(Editá este borrador y tocá Enviar)',
+        ].join('\n');
+        if (
+          confirm(
+            `${typeof data.detail === 'string' ? data.detail : 'No se pudo generar con IA.'}\n\n¿Abrir un borrador editable vacío?`
+          )
+        ) {
+          setDraft(fallback);
+          setDraftIsReport(true);
+        }
+        return;
+      }
+      const period =
+        data.period_start && data.period_end
+          ? `Período: ${data.period_start} → ${data.period_end}`
+          : '';
+      const text = [
+        `Informe de estadía — ${data.animal_name || selected.animal_name}`,
+        period,
+        '',
+        data.report || '',
+        '',
+        '(Podés editar este texto antes de enviarlo al dueño)',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      setDraft(text);
+      setDraftIsReport(true);
+    } catch (err) {
+      alert(err.message || 'Error al generar el informe');
+    } finally {
+      setReportBusy(false);
     }
   };
 
@@ -245,7 +355,7 @@ export default function LinksDuenosPanel() {
   };
 
   const removeMessage = async (msg) => {
-    if (!confirm('¿Borrar este mensaje y su foto temporal?')) return;
+    if (!confirm('¿Borrar este mensaje y su media temporal?')) return;
     try {
       const res = await authFetch(
         `/animals/${selected.animal_id}/owner-share/messages/${msg.id}`,
@@ -264,9 +374,9 @@ export default function LinksDuenosPanel() {
   if (selected) {
     const url = absoluteShareUrl(selected.share_path);
     return (
-      <div className="pet-panel overflow-hidden animate-fade-in-up space-y-4">
-        <div className="pet-panel-header">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="pet-panel animate-fade-in-up">
+        <div className="pet-panel-header items-start sm:items-center">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 w-full sm:w-auto">
             <button
               type="button"
               onClick={closeChat}
@@ -275,10 +385,11 @@ export default function LinksDuenosPanel() {
             >
               <ArrowLeft size={20} />
             </button>
-            <div className="min-w-0">
-              <h2 className="text-xl font-bold text-gray-800 truncate">{selected.animal_name}</h2>
-              <p className="text-sm text-gray-500 font-medium mt-0.5">
-                Chat del dueño · fotos temporales (se borran al egreso)
+            <AnimalAvatar name={selected.animal_name} photoUrl={selected.photo_url} />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg sm:text-xl font-bold text-gray-800 truncate">{selected.animal_name}</h2>
+              <p className="text-xs sm:text-sm text-gray-500 font-medium mt-0.5 truncate">
+                Chat del dueño · media temporal
               </p>
             </div>
           </div>
@@ -297,12 +408,13 @@ export default function LinksDuenosPanel() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-white flex flex-col min-h-[420px] max-h-[70vh]">
+        <div className="p-3 sm:p-4">
+        <div className="rounded-2xl border border-gray-200 bg-white flex flex-col min-h-[420px] max-h-[70vh] overflow-hidden">
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {msgLoading && <p className="text-center text-gray-400 text-sm py-8">Cargando…</p>}
             {!msgLoading && messages.length === 0 && (
               <p className="text-center text-gray-400 text-sm py-8">
-                Todavía no hay novedades. Escribí o mandá una foto.
+                Todavía no hay novedades. Escribí, mandá foto/video o generá un informe.
               </p>
             )}
             {messages.map((msg) => (
@@ -349,7 +461,7 @@ export default function LinksDuenosPanel() {
                     <textarea
                       value={editBody}
                       onChange={(e) => setEditBody(e.target.value)}
-                      rows={3}
+                      rows={8}
                       className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
                     />
                     <div className="flex gap-2 justify-end">
@@ -366,15 +478,7 @@ export default function LinksDuenosPanel() {
                     {msg.body ? (
                       <p className="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed">{msg.body}</p>
                     ) : null}
-                    {msg.image_url ? (
-                      <a href={mediaUrl(msg.image_url)} target="_blank" rel="noreferrer" className="block mt-2">
-                        <img
-                          src={mediaUrl(msg.image_url)}
-                          alt=""
-                          className="max-h-48 rounded-lg object-cover border border-white/80"
-                        />
-                      </a>
-                    ) : null}
+                    <MediaPreview msg={msg} />
                     {!msg.is_published && (
                       <p className="text-[11px] text-amber-700 font-medium mt-2">Borrador · no lo ve el dueño</p>
                     )}
@@ -386,8 +490,12 @@ export default function LinksDuenosPanel() {
 
           <div className="border-t border-gray-100 p-3 space-y-2 bg-gray-50/80">
             {previewUrl ? (
-              <div className="relative inline-block">
-                <img src={previewUrl} alt="" className="h-20 rounded-lg object-cover border border-gray-200" />
+              <div className="relative inline-block max-w-full">
+                {isVideoMedia(pendingFile) ? (
+                  <video src={previewUrl} className="h-24 rounded-lg border border-gray-200 bg-black" muted />
+                ) : (
+                  <img src={previewUrl} alt="" className="h-20 rounded-lg object-cover border border-gray-200" />
+                )}
                 <button
                   type="button"
                   onClick={clearPending}
@@ -397,18 +505,23 @@ export default function LinksDuenosPanel() {
                 </button>
               </div>
             ) : null}
+            {draftIsReport ? (
+              <p className="text-[11px] font-semibold text-indigo-700">
+                Informe editable · revisalo y tocá Enviar para publicarlo al dueño
+              </p>
+            ) : null}
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              rows={2}
+              rows={draftIsReport || draft.length > 180 ? 10 : 2}
               placeholder={`Novedad para el dueño de ${selected.animal_name}…`}
               className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white"
             />
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <input
                 ref={galleryRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,video/*"
                 className="hidden"
                 onChange={(e) => pickFile(e.target.files?.[0])}
               />
@@ -420,11 +533,19 @@ export default function LinksDuenosPanel() {
                 className="hidden"
                 onChange={(e) => pickFile(e.target.files?.[0])}
               />
+              <input
+                ref={videoRef}
+                type="file"
+                accept="video/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => pickFile(e.target.files?.[0])}
+              />
               <button
                 type="button"
                 onClick={() => galleryRef.current?.click()}
                 className="p-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-                title="Galería"
+                title="Galería (foto o video)"
               >
                 <ImagePlus size={18} />
               </button>
@@ -432,9 +553,27 @@ export default function LinksDuenosPanel() {
                 type="button"
                 onClick={() => cameraRef.current?.click()}
                 className="p-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-                title="Cámara"
+                title="Foto"
               >
                 <Camera size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={() => videoRef.current?.click()}
+                className="p-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                title="Video"
+              >
+                <Video size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={generateReportDraft}
+                disabled={reportBusy}
+                className="p-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 inline-flex items-center gap-1.5 text-xs font-semibold px-3"
+                title="Generar informe editable"
+              >
+                {reportBusy ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
+                Informe
               </button>
               <button
                 type="button"
@@ -448,30 +587,32 @@ export default function LinksDuenosPanel() {
             </div>
           </div>
         </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="pet-panel overflow-hidden animate-fade-in-up space-y-4">
-      <div className="pet-panel-header">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="pet-panel animate-fade-in-up">
+      <div className="pet-panel-header items-start sm:items-center">
+        <div className="flex items-center gap-3 min-w-0 flex-1 w-full sm:w-auto">
           <div className="bg-teal-100 p-2.5 rounded-xl text-teal-700 shrink-0">
             <Link2 size={24} />
           </div>
-          <div className="min-w-0">
-            <h2 className="text-xl font-bold text-gray-800">Links a dueños</h2>
-            <p className="text-sm text-gray-500 font-medium mt-1">
-              Solo mascotas en Guardería (estadía). Al dar de baja se borra el link y las fotos del chat.
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold text-gray-800">Links a dueños</h2>
+            <p className="text-xs sm:text-sm text-gray-500 font-medium mt-1">
+              Guardería (estadía). Al dar de baja se borra el link y la media del chat.
             </p>
           </div>
         </div>
-        <button type="button" onClick={load} disabled={loading} className="pet-btn pet-btn--secondary px-3 py-2 text-sm">
+        <button type="button" onClick={load} disabled={loading} className="pet-btn pet-btn--secondary px-3 py-2 text-sm shrink-0">
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
           Actualizar
         </button>
       </div>
 
+      <div className="p-3 sm:p-4 space-y-4">
       {error && (
         <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-100 rounded-xl px-4 py-3 text-sm">
           <AlertCircle size={18} />
@@ -504,11 +645,18 @@ export default function LinksDuenosPanel() {
                 return (
                   <tr key={row.animal_id} className="border-t border-gray-100 hover:bg-teal-50/30">
                     <td className="px-4 py-3 font-semibold text-gray-900">
-                      <button type="button" onClick={() => openChat(row)} className="text-left hover:text-teal-800">
-                        {row.animal_name}
-                        {row.contact_name ? (
-                          <span className="block text-xs font-normal text-gray-500">{row.contact_name}</span>
-                        ) : null}
+                      <button
+                        type="button"
+                        onClick={() => openChat(row)}
+                        className="text-left hover:text-teal-800 inline-flex items-center gap-3 min-w-0"
+                      >
+                        <AnimalAvatar name={row.animal_name} photoUrl={row.photo_url} size="sm" />
+                        <span className="min-w-0">
+                          <span className="block truncate">{row.animal_name}</span>
+                          {row.contact_name ? (
+                            <span className="block text-xs font-normal text-gray-500 truncate">{row.contact_name}</span>
+                          ) : null}
+                        </span>
                       </button>
                     </td>
                     <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{row.contact_phone || '—'}</td>
@@ -558,6 +706,7 @@ export default function LinksDuenosPanel() {
             </tbody>
           </table>
         </div>
+      </div>
       </div>
     </div>
   );

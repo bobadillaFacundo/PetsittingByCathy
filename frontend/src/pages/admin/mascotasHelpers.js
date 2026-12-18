@@ -17,6 +17,7 @@ export function emptyForm(daycareOnly, speciesId = '') {
     weight_kg: '',
     is_active: true,
     is_daycare: daycareOnly,
+    photo_url: '',
     coat_color: '',
     is_rescue: false,
     age_years: '',

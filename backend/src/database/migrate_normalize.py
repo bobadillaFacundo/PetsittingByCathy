@@ -567,7 +567,11 @@ def migrate():
                 print("Agregando owner_share_messages.image_url...")
                 run_ddl("ALTER TABLE owner_share_messages ADD COLUMN IF NOT EXISTS image_url VARCHAR")
                 print("  OK owner_share_messages.image_url")
-            # body puede ser null si el mensaje es solo foto
+            if not column_exists(inspector, "owner_share_messages", "media_type"):
+                print("Agregando owner_share_messages.media_type...")
+                run_ddl("ALTER TABLE owner_share_messages ADD COLUMN IF NOT EXISTS media_type VARCHAR")
+                print("  OK owner_share_messages.media_type")
+            # body puede ser null si el mensaje es solo media
             try:
                 run_ddl("ALTER TABLE owner_share_messages ALTER COLUMN body DROP NOT NULL")
             except Exception:

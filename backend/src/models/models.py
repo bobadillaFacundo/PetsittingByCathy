@@ -184,7 +184,8 @@ class OwnerShareMessage(Base):
     id = Column(Integer, primary_key=True, index=True)
     animal_id = Column(Integer, ForeignKey("animals.id"), nullable=False, index=True)
     body = Column(Text, nullable=True)
-    image_url = Column(String, nullable=True)  # temporal: se borra al revocar el link
+    image_url = Column(String, nullable=True)  # media temporal (foto/video): se borra al revocar
+    media_type = Column(String, nullable=True)  # image | video
     is_published = Column(Boolean, default=True, nullable=False)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=now_ar, nullable=False, index=True)

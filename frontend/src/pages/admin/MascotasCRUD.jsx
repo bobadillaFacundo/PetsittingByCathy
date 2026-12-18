@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Pencil, Trash2, Plus, X, Save, Syringe, FileText, UserCircle, BookHeart, RotateCcw, StickyNote, MessageCircle, Link2 } from 'lucide-react';
+import { Pencil, Trash2, Plus, X, Save, Syringe, FileText, UserCircle, BookHeart, RotateCcw, StickyNote, MessageCircle, Link2, Camera, PawPrint } from 'lucide-react';
 import DesparasitacionesTab from './DesparasitacionesTab';
 import LaboratoriosTab from './LaboratoriosTab';
 import LibretaTab from './LibretaTab';
@@ -83,9 +83,11 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   const [formData, setFormData] = useState(() => emptyForm(daycareOnly));
   const [saving, setSaving] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const formDirtyRef = useRef(false);
   const loadSeqRef = useRef(0);
   const fetchAbortRef = useRef(null);
+  const photoInputRef = useRef(null);
 
   /** setFormData desde inputs del usuario: marca la ficha como editada (evita que el GET la pise). */
   const setFormField = (patch) => {
@@ -135,6 +137,62 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
       alert(err.message || 'Error al compartir');
     } finally {
       setShareBusy(false);
+    }
+  };
+
+  const applySavedAnimal = (saved) => {
+    if (!saved?.id) return;
+    setMascotas((prev) => {
+      const idx = prev.findIndex((a) => a.id === saved.id);
+      if (idx === -1) return prev;
+      const next = [...prev];
+      next[idx] = { ...next[idx], ...saved };
+      return next;
+    });
+    if (editingId === saved.id) {
+      setFormData((prev) => ({ ...prev, photo_url: saved.photo_url || '' }));
+    }
+  };
+
+  const uploadProfilePhoto = async (file) => {
+    if (!editingId || !file) return;
+    if (!file.type?.startsWith('image/')) {
+      alert('Solo imágenes');
+      return;
+    }
+    setPhotoBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await authFetch(`/animals/${editingId}/photo`, { method: 'POST', body: form });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(typeof body.detail === 'string' ? body.detail : 'No se pudo subir la foto');
+      }
+      applySavedAnimal(await res.json());
+    } catch (err) {
+      alert(err.message || 'Error al subir la foto');
+    } finally {
+      setPhotoBusy(false);
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
+  };
+
+  const removeProfilePhoto = async () => {
+    if (!editingId || !formData.photo_url) return;
+    if (!confirm('¿Quitar la foto de perfil?')) return;
+    setPhotoBusy(true);
+    try {
+      const res = await authFetch(`/animals/${editingId}/photo`, { method: 'DELETE' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(typeof body.detail === 'string' ? body.detail : 'No se pudo quitar la foto');
+      }
+      applySavedAnimal(await res.json());
+    } catch (err) {
+      alert(err.message || 'Error al quitar la foto');
+    } finally {
+      setPhotoBusy(false);
     }
   };
 
@@ -216,6 +274,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
     weight_kg: mascota.weight_kg ?? '',
     is_active: mascota.is_active,
     is_daycare: mascota.is_daycare ?? daycareOnly,
+    photo_url: mascota.photo_url || '',
     coat_color: mascota.coat_color || '',
     is_rescue: Boolean(mascota.is_rescue),
     age_years: mascota.age_years ?? '',
@@ -357,6 +416,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
       payload.is_daycare = Boolean(formData.is_daycare ?? daycareOnly);
     }
     if (payload.breed_id === '') payload.breed_id = null;
+    if (payload.photo_url === '') payload.photo_url = null;
     if (payload.coat_color === '') payload.coat_color = null;
     if (payload.dog_sociability === '') payload.dog_sociability = null;
     if (payload.care_notes === '') payload.care_notes = null;
@@ -571,8 +631,20 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                   m.is_active ? '' : 'border-red-100 bg-red-50/30 opacity-90'
                 }`}
               >
-                <div className="flex justify-between items-start mb-4">
-                  <div>
+                <div className="flex justify-between items-start mb-4 gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    {m.photo_url ? (
+                      <img
+                        src={mediaUrl(m.photo_url)}
+                        alt={m.name}
+                        className="w-14 h-14 rounded-2xl object-cover border border-indigo-100 shrink-0 bg-indigo-50"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-400 flex items-center justify-center shrink-0">
+                        <PawPrint size={24} />
+                      </div>
+                    )}
+                  <div className="min-w-0">
                     <h3 className="text-xl font-black text-gray-900 tracking-tight flex items-center gap-2 flex-wrap">
                       {m.name}
                       {m.is_rescue && (
@@ -600,12 +672,13 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                       </div>
                     )}
                   </div>
+                  </div>
                   {m.is_active ? (
-                    <span className="flex items-center gap-1.5 bg-green-50 text-green-700 px-3 py-1.5 rounded-full text-xs font-bold border border-green-100">
+                    <span className="flex items-center gap-1.5 bg-green-50 text-green-700 px-3 py-1.5 rounded-full text-xs font-bold border border-green-100 shrink-0">
                       <span className="w-2 h-2 rounded-full bg-green-500"></span> Activo
                     </span>
                   ) : (
-                    <span className="flex items-center gap-1.5 bg-red-50 text-red-700 px-3 py-1.5 rounded-full text-xs font-bold border border-red-100">
+                    <span className="flex items-center gap-1.5 bg-red-50 text-red-700 px-3 py-1.5 rounded-full text-xs font-bold border border-red-100 shrink-0">
                       <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span> Inactivo
                     </span>
                   )}
@@ -681,6 +754,19 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     }`}
                   >
                     <td className="px-6 py-4 font-bold text-gray-900">
+                      <div className="flex items-center gap-3">
+                        {m.photo_url ? (
+                          <img
+                            src={mediaUrl(m.photo_url)}
+                            alt=""
+                            className="w-10 h-10 rounded-xl object-cover border border-gray-100 shrink-0 bg-gray-50"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-400 flex items-center justify-center shrink-0">
+                            <PawPrint size={18} />
+                          </div>
+                        )}
+                        <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         {m.name}
                         {m.is_rescue && (
@@ -696,6 +782,8 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                           ))}
                         </div>
                       )}
+                        </div>
+                      </div>
                     </td>
                     <td className="px-6 py-4 text-gray-600 text-sm font-medium">
                       {getBreedLabel(m) || '—'}
@@ -863,6 +951,57 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                   <div className="modal-tab-pane" hidden={modalTab !== 'basic'}>
                     <div className="modal-tab-content">
                 <form onSubmit={handleSubmit} className="space-y-4 w-full">
+                  <div className="flex items-center gap-4 p-3 rounded-2xl bg-indigo-50/60 border border-indigo-100">
+                    {formData.photo_url ? (
+                      <img
+                        src={mediaUrl(formData.photo_url)}
+                        alt={formData.name || 'Foto'}
+                        className="w-20 h-20 rounded-2xl object-cover border border-white shadow-sm shrink-0"
+                      />
+                    ) : (
+                      <div className="w-20 h-20 rounded-2xl bg-white text-indigo-300 flex items-center justify-center shrink-0 border border-indigo-100">
+                        <PawPrint size={32} />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <p className="text-sm font-bold text-indigo-950">Foto de perfil</p>
+                      <p className="text-xs text-indigo-800/80">
+                        {editingId
+                          ? 'Se ve en la ficha, en Links dueños y en el portal del dueño.'
+                          : 'Guardá la mascota primero y después podés subir la foto.'}
+                      </p>
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => uploadProfilePhoto(e.target.files?.[0])}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={!editingId || photoBusy}
+                          onClick={() => photoInputRef.current?.click()}
+                          className="pet-btn pet-btn--secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <Camera size={14} />
+                          {photoBusy ? 'Subiendo…' : formData.photo_url ? 'Cambiar foto' : 'Subir foto'}
+                        </button>
+                        {editingId && formData.photo_url ? (
+                          <button
+                            type="button"
+                            disabled={photoBusy}
+                            onClick={removeProfilePhoto}
+                            className="pet-btn pet-btn--ghost px-3 py-1.5 text-xs text-red-600"
+                          >
+                            Quitar
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block text-sm font-bold text-gray-700 mb-1">Nombre</label>
                     <input

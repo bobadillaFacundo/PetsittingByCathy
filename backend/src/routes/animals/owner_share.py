@@ -28,6 +28,7 @@ class OwnerShareNoteUpdate(BaseModel):
 class OwnerShareInfo(BaseModel):
     animal_id: int
     animal_name: str
+    photo_url: Optional[str] = None
     is_active: bool
     contact_name: Optional[str] = None
     contact_phone: Optional[str] = None
@@ -48,6 +49,7 @@ class OwnerMessageResponse(BaseModel):
     animal_id: int
     body: Optional[str] = None
     image_url: Optional[str] = None
+    media_type: Optional[str] = None  # image | video
     is_published: bool
     created_at: str
     updated_at: Optional[str] = None
@@ -58,6 +60,7 @@ class OwnerMessageResponse(BaseModel):
 
 class PublicEstanciaPhoto(BaseModel):
     url: str
+    media_type: Optional[str] = None
     uploaded_at: Optional[str] = None
 
 
@@ -65,6 +68,7 @@ class PublicEstanciaMessage(BaseModel):
     id: int
     body: Optional[str] = None
     image_url: Optional[str] = None
+    media_type: Optional[str] = None
     created_at: Optional[str] = None
 
 
@@ -145,12 +149,26 @@ def _require_guarderia_stay(animal: Animal) -> None:
         )
 
 
+def _guess_media_type(content_type: Optional[str], filename: Optional[str]) -> Optional[str]:
+    ctype = (content_type or "").lower()
+    name = (filename or "").lower()
+    if ctype.startswith("video/") or name.endswith((".mp4", ".webm", ".mov", ".m4v", ".avi", ".mkv")):
+        return "video"
+    if ctype.startswith("image/") or name.endswith((".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic")):
+        return "image"
+    return None
+
+
 def _msg_to_response(row: OwnerShareMessage) -> OwnerMessageResponse:
+    media_type = row.media_type
+    if not media_type and row.image_url:
+        media_type = _guess_media_type(None, row.image_url) or "image"
     return OwnerMessageResponse(
         id=row.id,
         animal_id=row.animal_id,
         body=row.body,
         image_url=row.image_url,
+        media_type=media_type,
         is_published=bool(row.is_published),
         created_at=row.created_at.isoformat() if row.created_at else "",
         updated_at=row.updated_at.isoformat() if row.updated_at else None,
@@ -167,6 +185,7 @@ def _to_info(animal: Animal, messages_count: Optional[int] = None) -> OwnerShare
     return OwnerShareInfo(
         animal_id=animal.id,
         animal_name=animal.name,
+        photo_url=animal.photo_url,
         is_active=bool(animal.is_active),
         contact_name=_contact_name(animal),
         contact_phone=phone,
@@ -326,41 +345,48 @@ async def create_owner_message(
     animal_id: int,
     body: Optional[str] = Form(None),
     is_published: bool = Form(True),
-    image: Optional[UploadFile] = File(None),
+    media: Optional[UploadFile] = File(None),
+    image: Optional[UploadFile] = File(None),  # alias legacy
     db: Session = Depends(get_db),
     current_admin: User = Depends(get_current_admin),
 ):
-    """Texto y/o foto temporal del chat (carpeta owner_chat/, se borra al egreso)."""
+    """Texto y/o foto/video temporal del chat (owner_chat/, se borra al egreso)."""
     animal = _load_daycare(db, animal_id)
     if not animal.owner_share_token:
         raise HTTPException(status_code=400, detail="Generá el link del dueño antes de publicar mensajes")
 
     text = (body or "").strip() or None
     image_url: Optional[str] = None
+    media_type: Optional[str] = None
+    upload = media if (media and media.filename) else image
 
-    if image and image.filename:
-        content = await image.read()
-        if len(content) > 8 * 1024 * 1024:
-            raise HTTPException(status_code=400, detail="La foto no puede superar 8 MB")
-        ctype = (image.content_type or "").lower()
-        if ctype and not ctype.startswith("image/"):
-            raise HTTPException(status_code=400, detail="Solo se permiten imágenes")
+    if upload and upload.filename:
+        content = await upload.read()
+        media_type = _guess_media_type(upload.content_type, upload.filename)
+        if media_type not in ("image", "video"):
+            raise HTTPException(status_code=400, detail="Solo se permiten fotos o videos")
+        max_bytes = 40 * 1024 * 1024 if media_type == "video" else 8 * 1024 * 1024
+        if len(content) > max_bytes:
+            limit_label = "40 MB" if media_type == "video" else "8 MB"
+            raise HTTPException(status_code=400, detail=f"El archivo no puede superar {limit_label}")
         from src.services.storage_service import upload_bytes
 
         image_url = upload_bytes(
             content,
             folder=f"{OWNER_CHAT_FOLDER}/{animal_id}",
-            original_filename=image.filename,
-            content_type=image.content_type or "image/jpeg",
+            original_filename=upload.filename,
+            content_type=upload.content_type
+            or ("video/mp4" if media_type == "video" else "image/jpeg"),
         )
 
     if not text and not image_url:
-        raise HTTPException(status_code=400, detail="Escribí un mensaje o adjuntá una foto")
+        raise HTTPException(status_code=400, detail="Escribí un mensaje o adjuntá una foto/video")
 
     row = OwnerShareMessage(
         animal_id=animal_id,
         body=text,
         image_url=image_url,
+        media_type=media_type,
         is_published=bool(is_published),
         created_by=current_admin.id,
         created_at=now_ar(),

@@ -114,13 +114,25 @@ export default function EstanciaPublica() {
                       <p className="text-gray-800 whitespace-pre-wrap leading-relaxed">{msg.body}</p>
                     ) : null}
                     {msg.image_url ? (
-                      <a href={mediaUrl(msg.image_url)} target="_blank" rel="noreferrer" className="block mt-3">
-                        <img
+                      msg.media_type === 'video' ||
+                      ['.mp4', '.webm', '.mov', '.m4v'].some((ext) =>
+                        (msg.image_url || '').toLowerCase().endsWith(ext)
+                      ) ? (
+                        <video
                           src={mediaUrl(msg.image_url)}
-                          alt=""
-                          className="w-full rounded-xl object-cover max-h-80 border border-teal-50"
+                          controls
+                          playsInline
+                          className="mt-3 w-full rounded-xl max-h-80 bg-black border border-teal-50"
                         />
-                      </a>
+                      ) : (
+                        <a href={mediaUrl(msg.image_url)} target="_blank" rel="noreferrer" className="block mt-3">
+                          <img
+                            src={mediaUrl(msg.image_url)}
+                            alt=""
+                            className="w-full rounded-xl object-cover max-h-80 border border-teal-50"
+                          />
+                        </a>
+                      )
                     ) : null}
                   </article>
                 ))}

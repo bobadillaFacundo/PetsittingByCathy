@@ -696,9 +696,11 @@ input[type="date"].audit-date-input::-webkit-datetime-edit-year-field {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   background: rgba(249, 250, 251, 0.6);
   border-radius: var(--pet-radius-xl) var(--pet-radius-xl) 0 0;
+  min-width: 0;
 }
 
 .pet-panel-body {

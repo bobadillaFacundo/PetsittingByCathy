@@ -45,18 +45,28 @@ def get_public_estancia(token: str, db: Session = Depends(get_db)):
     messages: List[PublicEstanciaMessage] = []
     photos: List[PublicEstanciaPhoto] = []
     for msg in published:
+        media_type = msg.media_type
+        if not media_type and msg.image_url:
+            url_l = (msg.image_url or "").lower()
+            media_type = (
+                "video"
+                if any(url_l.endswith(ext) for ext in (".mp4", ".webm", ".mov", ".m4v"))
+                else "image"
+            )
         messages.append(
             PublicEstanciaMessage(
                 id=msg.id,
                 body=msg.body,
                 image_url=msg.image_url,
+                media_type=media_type,
                 created_at=msg.created_at.isoformat() if msg.created_at else None,
             )
         )
-        if msg.image_url and len(photos) < 24:
+        if msg.image_url and media_type == "image" and len(photos) < 24:
             photos.append(
                 PublicEstanciaPhoto(
                     url=msg.image_url,
+                    media_type=media_type,
                     uploaded_at=msg.created_at.isoformat() if msg.created_at else None,
                 )
             )
