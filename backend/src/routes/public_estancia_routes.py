@@ -7,8 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
 from src.database.session import get_db
-from src.models.models import Animal, Attachment
-from src.routes.animals.owner_share import PublicEstanciaPhoto, PublicEstanciaResponse
+from src.models.models import Animal
+from src.routes.animals.owner_share import (
+    PublicEstanciaMessage,
+    PublicEstanciaPhoto,
+    PublicEstanciaResponse,
+)
 
 router = APIRouter(prefix="/public", tags=["Public"])
 
@@ -21,7 +25,7 @@ def get_public_estancia(token: str, db: Session = Depends(get_db)):
 
     animal = (
         db.query(Animal)
-        .options(joinedload(Animal.attachments))
+        .options(joinedload(Animal.owner_messages))
         .filter(Animal.owner_share_token == token)
         .first()
     )
@@ -31,27 +35,35 @@ def get_public_estancia(token: str, db: Session = Depends(get_db)):
             detail="Esta estadía ya no está disponible",
         )
 
-    photos: List[PublicEstanciaPhoto] = []
-    for att in sorted(
-        animal.attachments or [],
-        key=lambda a: a.uploaded_at or a.id,
+    published = sorted(
+        [m for m in (animal.owner_messages or []) if m.is_published],
+        key=lambda m: m.created_at or m.id,
         reverse=True,
-    ):
-        ft = (att.file_type or "").lower()
-        url = att.file_url or ""
-        if ft.startswith("image") or any(url.lower().endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".webp", ".gif")):
+    )
+
+    messages: List[PublicEstanciaMessage] = []
+    photos: List[PublicEstanciaPhoto] = []
+    for msg in published:
+        messages.append(
+            PublicEstanciaMessage(
+                id=msg.id,
+                body=msg.body,
+                image_url=msg.image_url,
+                created_at=msg.created_at.isoformat() if msg.created_at else None,
+            )
+        )
+        if msg.image_url and len(photos) < 24:
             photos.append(
                 PublicEstanciaPhoto(
-                    url=url,
-                    uploaded_at=att.uploaded_at.isoformat() if att.uploaded_at else None,
+                    url=msg.image_url,
+                    uploaded_at=msg.created_at.isoformat() if msg.created_at else None,
                 )
             )
-        if len(photos) >= 24:
-            break
 
     return PublicEstanciaResponse(
         animal_name=animal.name,
         photo_url=animal.photo_url,
         note=animal.owner_public_note,
+        messages=messages,
         photos=photos,
     )

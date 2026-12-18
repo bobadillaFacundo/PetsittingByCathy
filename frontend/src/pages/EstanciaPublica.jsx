@@ -3,6 +3,20 @@ import { useParams } from 'react-router';
 import { PawPrint, AlertCircle } from 'lucide-react';
 import { apiUrl, mediaUrl } from '../lib/api';
 
+function formatWhen(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString('es-AR', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
 export default function EstanciaPublica() {
   const { token } = useParams();
   const [data, setData] = useState(null);
@@ -35,6 +49,8 @@ export default function EstanciaPublica() {
       cancelled = true;
     };
   }, [token]);
+
+  const hasFeed = data?.note || (data?.messages?.length > 0);
 
   return (
     <div className="min-h-screen min-h-dvh bg-gradient-to-b from-teal-50 to-white text-gray-900">
@@ -84,29 +100,37 @@ export default function EstanciaPublica() {
                 <h3 className="text-xs font-bold uppercase tracking-wide text-teal-700 mb-2">Novedad</h3>
                 <p className="text-gray-800 whitespace-pre-wrap leading-relaxed">{data.note}</p>
               </section>
-            ) : (
+            ) : null}
+
+            {data.messages?.length > 0 ? (
+              <section className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-gray-500">Actualizaciones</h3>
+                {data.messages.map((msg) => (
+                  <article key={msg.id} className="rounded-2xl border border-teal-100 bg-white p-4 shadow-sm">
+                    {msg.created_at ? (
+                      <p className="text-[11px] text-gray-400 font-medium mb-2">{formatWhen(msg.created_at)}</p>
+                    ) : null}
+                    {msg.body ? (
+                      <p className="text-gray-800 whitespace-pre-wrap leading-relaxed">{msg.body}</p>
+                    ) : null}
+                    {msg.image_url ? (
+                      <a href={mediaUrl(msg.image_url)} target="_blank" rel="noreferrer" className="block mt-3">
+                        <img
+                          src={mediaUrl(msg.image_url)}
+                          alt=""
+                          className="w-full rounded-xl object-cover max-h-80 border border-teal-50"
+                        />
+                      </a>
+                    ) : null}
+                  </article>
+                ))}
+              </section>
+            ) : null}
+
+            {!hasFeed && (
               <p className="text-sm text-gray-500 text-center py-2">
                 Pronto vas a ver novedades y fotos de {data.animal_name} acá.
               </p>
-            )}
-
-            {data.photos?.length > 0 && (
-              <section>
-                <h3 className="text-xs font-bold uppercase tracking-wide text-gray-500 mb-3">Fotos</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  {data.photos.map((p) => (
-                    <a
-                      key={p.url}
-                      href={mediaUrl(p.url)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block aspect-square rounded-xl overflow-hidden border border-gray-100 bg-gray-50"
-                    >
-                      <img src={mediaUrl(p.url)} alt="" className="w-full h-full object-cover" />
-                    </a>
-                  ))}
-                </div>
-              </section>
             )}
           </div>
         )}

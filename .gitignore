@@ -54,3 +54,6 @@ backend/*.sqlite3
 
 # Archivos subidos o procesados
 backend/uploads/
+
+# Copias locales de BD / Storage / Qdrant
+backups/

@@ -560,6 +560,19 @@ def migrate():
                 run_ddl("ALTER TABLE animals ADD COLUMN IF NOT EXISTS owner_public_note TEXT")
                 print("  OK animals.owner_public_note")
 
+        # --- Mensajes portal dueño: foto temporal del chat ---
+        inspector = inspect(engine)
+        if table_exists(inspector, "owner_share_messages"):
+            if not column_exists(inspector, "owner_share_messages", "image_url"):
+                print("Agregando owner_share_messages.image_url...")
+                run_ddl("ALTER TABLE owner_share_messages ADD COLUMN IF NOT EXISTS image_url VARCHAR")
+                print("  OK owner_share_messages.image_url")
+            # body puede ser null si el mensaje es solo foto
+            try:
+                run_ddl("ALTER TABLE owner_share_messages ALTER COLUMN body DROP NOT NULL")
+            except Exception:
+                pass
+
         from src.services.tag_helpers import ensure_optional_tag_sets
         print("Verificando conjuntos opcionales (Peso)...")
         ensure_optional_tag_sets(db)

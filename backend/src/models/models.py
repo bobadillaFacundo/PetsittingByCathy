@@ -170,6 +170,28 @@ class Animal(Base):
     reservations = relationship("Reservation", back_populates="animal", cascade="all, delete-orphan")
     weight_records = relationship("WeightRecord", back_populates="animal", cascade="all, delete-orphan")
     care_profile = relationship("AnimalCareProfile", uselist=False, back_populates="animal", cascade="all, delete-orphan")
+    owner_messages = relationship(
+        "OwnerShareMessage",
+        back_populates="animal",
+        cascade="all, delete-orphan",
+        order_by="OwnerShareMessage.created_at.desc()",
+    )
+
+
+class OwnerShareMessage(Base):
+    """Mensajes/reportes manuales editables del portal dueño (fotos efímeras, no ficha)."""
+    __tablename__ = "owner_share_messages"
+    id = Column(Integer, primary_key=True, index=True)
+    animal_id = Column(Integer, ForeignKey("animals.id"), nullable=False, index=True)
+    body = Column(Text, nullable=True)
+    image_url = Column(String, nullable=True)  # temporal: se borra al revocar el link
+    is_published = Column(Boolean, default=True, nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=now_ar, nullable=False, index=True)
+    updated_at = Column(DateTime, default=now_ar, onupdate=now_ar, nullable=True)
+
+    animal = relationship("Animal", back_populates="owner_messages")
+    author = relationship("User")
 
 
 class AnimalCareProfile(Base):

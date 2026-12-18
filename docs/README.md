@@ -21,6 +21,7 @@
 | [README_PWA.md](../README_PWA.md) | Instalación móvil, offline, iOS, DevTunnel |
 | [README_BDD.md](../README_BDD.md) | Esquema relacional, normalización, ER |
 | [README_GRAFICOS.md](../README_GRAFICOS.md) | Gráficos Recharts en auditoría admin |
+| [README_ARQUITECTURA_GUARDERIA.md](../README_ARQUITECTURA_GUARDERIA.md) | Diagramas Mermaid de la arquitectura de la guardería |
 
 ## Por carpeta
 

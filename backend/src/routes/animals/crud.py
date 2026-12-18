@@ -104,7 +104,7 @@ def update_animal(
     if db_animal.owner_share_token and (not db_animal.is_active or not db_animal.is_daycare):
         from src.routes.animals.owner_share import clear_owner_share
 
-        clear_owner_share(db_animal)
+        clear_owner_share(db, db_animal)
     if care_data:
         profile = db_animal.care_profile
         if profile is None:
@@ -131,10 +131,10 @@ def delete_animal(animal_id: int, db: Session = Depends(get_db), current_admin=D
     if not db_animal:
         raise HTTPException(status_code=404, detail="Animal no encontrado")
 
-    # Soft delete + revocar portal del dueño
+    # Soft delete + revocar portal del dueño (limpia chat/fotos temporales)
     db_animal.is_active = False
     from src.routes.animals.owner_share import clear_owner_share
 
-    clear_owner_share(db_animal)
+    clear_owner_share(db, db_animal)
     db.commit()
     return None
