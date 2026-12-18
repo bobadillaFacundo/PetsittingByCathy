@@ -15,12 +15,12 @@ import {
   Eye,
   EyeOff,
   Send,
-  PawPrint,
   Video,
   FileText,
   Loader2,
 } from 'lucide-react';
 import { authFetch, mediaUrl } from '../../lib/api';
+import ProfilePhoto from '../../components/ProfilePhoto';
 
 function isVideoMedia(msgOrFile) {
   if (!msgOrFile) return false;
@@ -48,19 +48,14 @@ function MediaPreview({ msg }) {
 function AnimalAvatar({ name, photoUrl, size = 'md' }) {
   const box = size === 'sm' ? 'w-9 h-9' : 'w-11 h-11';
   const icon = size === 'sm' ? 16 : 20;
-  if (photoUrl) {
-    return (
-      <img
-        src={mediaUrl(photoUrl)}
-        alt={name || ''}
-        className={`${box} rounded-xl object-cover border border-teal-100 shrink-0 bg-teal-50`}
-      />
-    );
-  }
   return (
-    <div className={`${box} rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0`}>
-      <PawPrint size={icon} />
-    </div>
+    <ProfilePhoto
+      src={photoUrl}
+      alt={name || ''}
+      className={`${box} rounded-xl object-cover border border-teal-100 shrink-0 bg-teal-50`}
+      fallbackClassName={`${box} rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0`}
+      fallbackIconSize={icon}
+    />
   );
 }
 

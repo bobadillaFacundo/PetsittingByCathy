@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { PawPrint, AlertCircle, ArrowLeft } from 'lucide-react';
+import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { apiUrl, mediaUrl } from '../lib/api';
 import { isAuthenticated } from '../lib/auth';
+import ProfilePhoto from '../components/ProfilePhoto';
 
 function formatWhen(iso) {
   if (!iso) return '';
@@ -106,17 +107,13 @@ export default function EstanciaPublica() {
         {!loading && data && (
           <div className="space-y-6 animate-fade-in-up">
             <div className="flex items-center gap-4">
-              {data.photo_url ? (
-                <img
-                  src={mediaUrl(data.photo_url)}
-                  alt={data.animal_name}
-                  className="w-20 h-20 rounded-2xl object-cover border border-teal-100"
-                />
-              ) : (
-                <div className="w-20 h-20 rounded-2xl bg-teal-100 text-teal-700 flex items-center justify-center">
-                  <PawPrint size={32} />
-                </div>
-              )}
+              <ProfilePhoto
+                src={data.photo_url}
+                alt={data.animal_name}
+                className="w-20 h-20 rounded-2xl object-cover border border-teal-100"
+                fallbackClassName="w-20 h-20 rounded-2xl bg-teal-100 text-teal-700 flex items-center justify-center"
+                fallbackIconSize={32}
+              />
               <div>
                 <h2 className="text-2xl font-black text-gray-900">{data.animal_name}</h2>
                 <p className="text-sm text-teal-800 font-medium">Está con nosotros en la guardería</p>

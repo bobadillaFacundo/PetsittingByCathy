@@ -7,6 +7,7 @@ import {
 } from '../lib/eventColors';
 import WeightHistoryList from '../components/WeightHistoryList';
 import AnimalProfileFacts from '../components/AnimalProfileFacts';
+import ProfilePhoto from '../components/ProfilePhoto';
 import { SPECIES_INFO } from '../lib/animalProfile';
 
 function getEventColor(val, evtType, colorRules, report, reports, animalWeightKg) {
@@ -169,17 +170,13 @@ export default function AnimalHistory({ animalId = null, days = null, limit = 40
       <div className="mb-8 pb-6 border-b border-gray-200">
       <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
         <div className="flex items-start gap-4">
-          {data.animal.photo_url ? (
-            <img
-              src={mediaUrl(data.animal.photo_url)}
-              alt={data.animal.name}
-              className="w-16 h-16 rounded-full object-cover shadow-inner shrink-0 border-2 border-indigo-100 bg-indigo-50"
-            />
-          ) : (
-            <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center text-3xl shadow-inner shrink-0">
-              {SPECIES_INFO[data.animal.species_id]?.emoji || "🐾"}
-            </div>
-          )}
+          <ProfilePhoto
+            src={data.animal.photo_url}
+            alt={data.animal.name}
+            className="w-16 h-16 rounded-full object-cover shadow-inner shrink-0 border-2 border-indigo-100 bg-indigo-50"
+            fallbackClassName="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center text-3xl shadow-inner shrink-0"
+            fallbackEmoji={SPECIES_INFO[data.animal.species_id]?.emoji || "🐾"}
+          />
           <div>
             <h2 className="text-3xl font-bold text-gray-900 flex items-center gap-2 flex-wrap">
               {data.animal.name}

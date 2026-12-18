@@ -1,14 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Pencil, Trash2, Plus, X, Save, Syringe, FileText, UserCircle, BookHeart, RotateCcw, StickyNote, MessageCircle, Link2, Camera, PawPrint, Ban } from 'lucide-react';
+import { Pencil, Trash2, Plus, X, Save, Syringe, FileText, UserCircle, BookHeart, RotateCcw, StickyNote, MessageCircle, Link2, Camera, Ban, ImagePlus } from 'lucide-react';
 import DesparasitacionesTab from './DesparasitacionesTab';
 import LaboratoriosTab from './LaboratoriosTab';
 import LibretaTab from './LibretaTab';
 import MedicacionTab from './MedicacionTab';
 import ObservacionesTab from './ObservacionesTab';
 import WeightHistoryList from '../../components/WeightHistoryList';
+import ProfilePhoto from '../../components/ProfilePhoto';
 import { redirectToLogin } from '../../lib/auth';
-import { mediaUrl, authFetch } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 import {
   DOG_SOCIABILITY_OPTIONS,
   FAMILIAR_ANIMAL_OPTIONS,
@@ -87,7 +88,8 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   const formDirtyRef = useRef(false);
   const loadSeqRef = useRef(0);
   const fetchAbortRef = useRef(null);
-  const photoInputRef = useRef(null);
+  const photoGalleryRef = useRef(null);
+  const photoCameraRef = useRef(null);
 
   /** setFormData desde inputs del usuario: marca la ficha como editada (evita que el GET la pise). */
   const setFormField = (patch) => {
@@ -174,7 +176,8 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
       alert(err.message || 'Error al subir la foto');
     } finally {
       setPhotoBusy(false);
-      if (photoInputRef.current) photoInputRef.current.value = '';
+      if (photoGalleryRef.current) photoGalleryRef.current.value = '';
+      if (photoCameraRef.current) photoCameraRef.current.value = '';
     }
   };
 
@@ -669,17 +672,13 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
               >
                 <div className="flex justify-between items-start mb-4 gap-3">
                   <div className="flex items-start gap-3 min-w-0">
-                    {m.photo_url ? (
-                      <img
-                        src={mediaUrl(m.photo_url)}
-                        alt={m.name}
-                        className="w-14 h-14 rounded-2xl object-cover border border-indigo-100 shrink-0 bg-indigo-50"
-                      />
-                    ) : (
-                      <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-400 flex items-center justify-center shrink-0">
-                        <PawPrint size={24} />
-                      </div>
-                    )}
+                    <ProfilePhoto
+                      src={m.photo_url}
+                      alt={m.name}
+                      className="w-14 h-14 rounded-2xl object-cover border border-indigo-100 shrink-0 bg-indigo-50"
+                      fallbackClassName="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-400 flex items-center justify-center shrink-0"
+                      fallbackIconSize={24}
+                    />
                   <div className="min-w-0">
                     <h3 className="text-xl font-black text-gray-900 tracking-tight flex items-center gap-2 flex-wrap">
                       {m.name}
@@ -799,17 +798,13 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                   >
                     <td className="px-6 py-4 font-bold text-gray-900">
                       <div className="flex items-center gap-3">
-                        {m.photo_url ? (
-                          <img
-                            src={mediaUrl(m.photo_url)}
-                            alt=""
-                            className="w-10 h-10 rounded-xl object-cover border border-gray-100 shrink-0 bg-gray-50"
-                          />
-                        ) : (
-                          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-400 flex items-center justify-center shrink-0">
-                            <PawPrint size={18} />
-                          </div>
-                        )}
+                        <ProfilePhoto
+                          src={m.photo_url}
+                          alt={m.name}
+                          className="w-10 h-10 rounded-xl object-cover border border-gray-100 shrink-0 bg-gray-50"
+                          fallbackClassName="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-400 flex items-center justify-center shrink-0"
+                          fallbackIconSize={18}
+                        />
                         <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         {m.name}
@@ -1004,26 +999,29 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     <div className="modal-tab-content">
                 <form onSubmit={handleSubmit} className="space-y-4 w-full">
                   <div className="flex items-center gap-4 p-3 rounded-2xl bg-indigo-50/60 border border-indigo-100">
-                    {formData.photo_url ? (
-                      <img
-                        src={mediaUrl(formData.photo_url)}
-                        alt={formData.name || 'Foto'}
-                        className="w-20 h-20 rounded-2xl object-cover border border-white shadow-sm shrink-0"
-                      />
-                    ) : (
-                      <div className="w-20 h-20 rounded-2xl bg-white text-indigo-300 flex items-center justify-center shrink-0 border border-indigo-100">
-                        <PawPrint size={32} />
-                      </div>
-                    )}
+                    <ProfilePhoto
+                      src={formData.photo_url}
+                      alt={formData.name || 'Foto'}
+                      className="w-20 h-20 rounded-2xl object-cover border border-white shadow-sm shrink-0"
+                      fallbackClassName="w-20 h-20 rounded-2xl bg-white text-indigo-300 flex items-center justify-center shrink-0 border border-indigo-100"
+                      fallbackIconSize={32}
+                    />
                     <div className="min-w-0 flex-1 space-y-2">
                       <p className="text-sm font-bold text-indigo-950">Foto de perfil</p>
                       <p className="text-xs text-indigo-800/80">
                         {editingId
-                          ? 'Se ve en la ficha, en Links dueños y en el portal del dueño.'
+                          ? 'Galería o cámara. Tocá la foto para ampliarla.'
                           : 'Guardá la mascota primero y después podés subir la foto.'}
                       </p>
                       <input
-                        ref={photoInputRef}
+                        ref={photoGalleryRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => uploadProfilePhoto(e.target.files?.[0])}
+                      />
+                      <input
+                        ref={photoCameraRef}
                         type="file"
                         accept="image/*"
                         capture="environment"
@@ -1034,11 +1032,20 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <button
                           type="button"
                           disabled={!editingId || photoBusy}
-                          onClick={() => photoInputRef.current?.click()}
+                          onClick={() => photoGalleryRef.current?.click()}
+                          className="pet-btn pet-btn--secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <ImagePlus size={14} />
+                          {photoBusy ? 'Subiendo…' : 'Galería'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!editingId || photoBusy}
+                          onClick={() => photoCameraRef.current?.click()}
                           className="pet-btn pet-btn--secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
                         >
                           <Camera size={14} />
-                          {photoBusy ? 'Subiendo…' : formData.photo_url ? 'Cambiar foto' : 'Subir foto'}
+                          Cámara
                         </button>
                         {editingId && formData.photo_url ? (
                           <button

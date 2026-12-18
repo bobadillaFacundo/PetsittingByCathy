@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import AnimalHistory from "./AnimalHistory";
 import AnimalProfileFacts from "../components/AnimalProfileFacts";
+import ProfilePhoto from "../components/ProfilePhoto";
 import { SPECIES_INFO } from "../lib/animalProfile";
-import { authFetch, mediaUrl } from '../lib/api';
+import { authFetch } from '../lib/api';
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
@@ -349,28 +350,30 @@ export default function Dashboard() {
 
 function AnimalCard({ animal, onSelect, type }) {
   const isObs = type === "obs";
-  const photo = animal.photo_url ? mediaUrl(animal.photo_url) : null;
   const emoji = SPECIES_INFO[animal.species_id]?.emoji || "🐾";
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect(animal.id)}
-      className={`pet-card pet-card--interactive p-5 text-left w-full ${
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(animal.id);
+        }
+      }}
+      className={`pet-card pet-card--interactive p-5 text-left w-full cursor-pointer ${
         isObs ? "bg-yellow-100 border-yellow-300 hover:bg-yellow-50" : ""
       }`}
     >
       <h3 className="text-xl font-bold text-gray-900 flex items-center gap-3">
-        {photo ? (
-          <img
-            src={photo}
-            alt=""
-            className="w-12 h-12 rounded-xl object-cover border border-white/80 shadow-sm shrink-0 bg-white"
-          />
-        ) : (
-          <span className="w-12 h-12 rounded-xl bg-indigo-50 flex items-center justify-center text-2xl shrink-0">
-            {emoji}
-          </span>
-        )}
+        <ProfilePhoto
+          src={animal.photo_url}
+          alt={animal.name}
+          className="w-12 h-12 rounded-xl object-cover border border-white/80 shadow-sm shrink-0 bg-white"
+          fallbackClassName="w-12 h-12 rounded-xl bg-indigo-50 flex items-center justify-center text-2xl shrink-0"
+          fallbackEmoji={emoji}
+        />
         {animal.name}
       </h3>
       <AnimalProfileFacts animal={animal} compact />
@@ -379,6 +382,6 @@ function AnimalCard({ animal, onSelect, type }) {
       }`}>
         {isObs ? "En Observación" : "Normal"}
       </span>
-    </button>
+    </div>
   );
 }
