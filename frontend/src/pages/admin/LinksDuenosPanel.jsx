@@ -462,7 +462,7 @@ export default function LinksDuenosPanel() {
           <div className="min-w-0">
             <h2 className="text-xl font-bold text-gray-800">Links a dueños</h2>
             <p className="text-sm text-gray-500 font-medium mt-1">
-              Solo guardería activa. Al dar de baja se borra el link y las fotos del chat.
+              Solo mascotas en Guardería (estadía). Al dar de baja se borra el link y las fotos del chat.
             </p>
           </div>
         </div>
@@ -495,7 +495,7 @@ export default function LinksDuenosPanel() {
               {!loading && items.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-12 text-center text-gray-400">
-                    No hay links activos. Generálos desde la ficha de una mascota de guardería.
+                    No hay links activos. Generálos desde la ficha en la pestaña Guardería.
                   </td>
                 </tr>
               )}

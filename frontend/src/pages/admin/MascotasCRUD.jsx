@@ -102,8 +102,11 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
     ? 'Vet, baño y servicios sin estadía permanente'
     : 'Pacientes con estadía / reserva');
 
+  // WhatsApp / portal dueño: solo en pestaña Guardería (daycareOnly=false)
+  const isGuarderiaStay = !daycareOnly;
+
   const shareWithWhatsApp = async () => {
-    if (!editingId || !daycareOnly) return;
+    if (!editingId || !isGuarderiaStay) return;
     const phone = String(formData.contact_phone || '').replace(/\D/g, '');
     if (!phone) {
       alert('Cargá y guardá el teléfono del dueño antes de compartir.');
@@ -1195,18 +1198,18 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                         <label className="block text-sm font-bold text-amber-900 mb-1">Contacto (nombre)</label>
                         <input value={formData.contact_name} onChange={(e) => setFormField({ contact_name: e.target.value })} className="pet-input text-base bg-white w-full" />
                       </div>
-                      <div className={daycareOnly ? 'rounded-xl ring-2 ring-teal-300 bg-teal-50/50 p-2 -m-1' : undefined}>
+                      <div className={isGuarderiaStay ? 'rounded-xl ring-2 ring-teal-300 bg-teal-50/50 p-2 -m-1' : undefined}>
                         <label className="block text-sm font-bold text-amber-900 mb-1">
-                          Teléfono{daycareOnly ? ' del dueño *' : ''}
+                          Teléfono{isGuarderiaStay ? ' del dueño *' : ''}
                         </label>
                         <input
                           type="tel"
                           value={formData.contact_phone}
                           onChange={(e) => setFormField({ contact_phone: e.target.value })}
                           className="pet-input text-base bg-white w-full"
-                          placeholder={daycareOnly ? 'Ej. 11 5555-5555' : ''}
+                          placeholder={isGuarderiaStay ? 'Ej. 11 5555-5555' : ''}
                         />
-                        {daycareOnly && (
+                        {isGuarderiaStay && (
                           <p className="text-[11px] text-teal-800 mt-1">
                             Necesario para compartir el seguimiento por WhatsApp.
                           </p>
@@ -1222,7 +1225,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                       </div>
                     </div>
 
-                    {daycareOnly && editingId && (
+                    {isGuarderiaStay && editingId && (
                       <div className="rounded-xl border border-teal-200 bg-teal-50 p-3 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
                         <div className="flex items-start gap-2 min-w-0">
                           <Link2 className="text-teal-700 shrink-0 mt-0.5" size={18} />

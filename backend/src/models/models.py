@@ -152,7 +152,7 @@ class Animal(Base):
     has_neurological = Column(Boolean, default=False, nullable=False)
     has_involuntary_movements = Column(Boolean, default=False, nullable=False)
 
-    # Portal dueño (solo guardería externa): link temporal mientras está activa
+    # Portal dueño (solo Guardería / estadía is_daycare=False): link temporal mientras está activa
     owner_share_token = Column(String, unique=True, nullable=True, index=True)
     owner_public_note = Column(Text, nullable=True)
 

@@ -1,4 +1,4 @@
-"""Portal temporal para dueños de mascotas de guardería (is_daycare=True)."""
+"""Portal temporal para dueños de mascotas en Guardería (estadía: is_daycare=False)."""
 from __future__ import annotations
 
 import os
@@ -136,11 +136,12 @@ def _contact_name(animal: Animal) -> Optional[str]:
     return (profile.contact_name if profile else None) or None
 
 
-def _require_daycare(animal: Animal) -> None:
-    if not animal.is_daycare:
+def _require_guarderia_stay(animal: Animal) -> None:
+    # UI "Guardería" = estadía interna (is_daycare=False). No aplica a "Mascotas" (servicios).
+    if animal.is_daycare:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El portal de dueño solo aplica a mascotas de guardería",
+            detail="El portal de dueño solo aplica a mascotas en Guardería (estadía)",
         )
 
 
@@ -216,18 +217,18 @@ def _load_daycare(db: Session, animal_id: int) -> Animal:
     )
     if not animal:
         raise HTTPException(status_code=404, detail="Animal no encontrado")
-    _require_daycare(animal)
+    _require_guarderia_stay(animal)
     return animal
 
 
 @router.get("/owner-shares", response_model=List[OwnerShareInfo])
 def list_owner_shares(db: Session = Depends(get_db), current_admin: User = Depends(get_current_admin)):
-    """Links vigentes: guardería activa con token."""
+    """Links vigentes: Guardería (estadía) activa con token."""
     rows = (
         db.query(Animal)
         .options(joinedload(Animal.care_profile), joinedload(Animal.owner_messages))
         .filter(
-            Animal.is_daycare == True,  # noqa: E712
+            Animal.is_daycare == False,  # noqa: E712
             Animal.is_active == True,  # noqa: E712
             Animal.owner_share_token.isnot(None),
         )

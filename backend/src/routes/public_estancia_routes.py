@@ -29,7 +29,8 @@ def get_public_estancia(token: str, db: Session = Depends(get_db)):
         .filter(Animal.owner_share_token == token)
         .first()
     )
-    if not animal or not animal.is_daycare or not animal.is_active:
+    # Portal solo para estadía (UI Guardería = is_daycare False)
+    if not animal or animal.is_daycare or not animal.is_active:
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
             detail="Esta estadía ya no está disponible",

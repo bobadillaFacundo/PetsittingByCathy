@@ -100,8 +100,8 @@ def update_animal(
     new_weight = animal_data.get("weight_kg", ...)
     for key, value in animal_data.items():
         setattr(db_animal, key, value)
-    # Si deja de ser guardería o se da de baja, el link deja de valer
-    if db_animal.owner_share_token and (not db_animal.is_active or not db_animal.is_daycare):
+    # Si deja Guardería (pasa a Mascotas) o se da de baja, el link deja de valer
+    if db_animal.owner_share_token and (not db_animal.is_active or db_animal.is_daycare):
         from src.routes.animals.owner_share import clear_owner_share
 
         clear_owner_share(db, db_animal)
