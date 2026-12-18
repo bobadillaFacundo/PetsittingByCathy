@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import {
   Link2,
   RefreshCw,
@@ -84,6 +85,7 @@ function formatWhen(iso) {
 }
 
 export default function LinksDuenosPanel() {
+  const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -402,9 +404,18 @@ export default function LinksDuenosPanel() {
                 <MessageCircle size={16} />
               </a>
             )}
-            <a href={url} target="_blank" rel="noreferrer" className="p-2 rounded-lg hover:bg-teal-50 text-teal-700" title="Ver portal">
+            <button
+              type="button"
+              onClick={() => {
+                if (selected.token) navigate(`/estancia/${selected.token}`);
+                else if (selected.share_path) navigate(selected.share_path);
+                else window.open(url, '_blank', 'noopener,noreferrer');
+              }}
+              className="p-2 rounded-lg hover:bg-teal-50 text-teal-700"
+              title="Ver portal"
+            >
               <ExternalLink size={16} />
-            </a>
+            </button>
           </div>
         </div>
 
@@ -620,92 +631,61 @@ export default function LinksDuenosPanel() {
         </div>
       )}
 
-      <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
-              <tr>
-                <th className="px-4 py-3">Mascota</th>
-                <th className="px-4 py-3">Teléfono</th>
-                <th className="px-4 py-3">Msgs</th>
-                <th className="px-4 py-3">Link</th>
-                <th className="px-4 py-3 w-44" />
-              </tr>
-            </thead>
-            <tbody>
-              {!loading && items.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-12 text-center text-gray-400">
-                    No hay links activos. Generálos desde la ficha en la pestaña Guardería.
-                  </td>
-                </tr>
+      <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden divide-y divide-gray-100">
+        {!loading && items.length === 0 && (
+          <p className="px-4 py-12 text-center text-gray-400 text-sm">
+            No hay links activos. Generálos desde la ficha en la pestaña Guardería.
+          </p>
+        )}
+        {items.map((row) => (
+          <div
+            key={row.animal_id}
+            className="flex items-center gap-2 px-3 py-2.5 hover:bg-teal-50/40"
+          >
+            <button
+              type="button"
+              onClick={() => openChat(row)}
+              className="flex items-center gap-3 min-w-0 flex-1 text-left hover:text-teal-800"
+              title="Abrir chat"
+            >
+              <AnimalAvatar name={row.animal_name} photoUrl={row.photo_url} size="sm" />
+              <span className="min-w-0">
+                <span className="block font-semibold text-gray-900 truncate">{row.animal_name}</span>
+                {row.contact_name ? (
+                  <span className="block text-xs text-gray-500 truncate">{row.contact_name}</span>
+                ) : null}
+              </span>
+            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => openChat(row)}
+                className="px-2.5 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold hover:bg-teal-700 inline-flex items-center gap-1"
+                title="Abrir chat del link"
+              >
+                <Link2 size={12} />
+                Link
+              </button>
+              <button type="button" onClick={() => copyLink(row)} className="p-2 rounded-lg hover:bg-gray-100 text-gray-500" title="Copiar URL">
+                <Copy size={15} />
+              </button>
+              {row.whatsapp_url && (
+                <a
+                  href={row.whatsapp_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-2 rounded-lg hover:bg-emerald-50 text-emerald-600"
+                  title="WhatsApp"
+                >
+                  <MessageCircle size={15} />
+                </a>
               )}
-              {items.map((row) => {
-                const url = absoluteShareUrl(row.share_path);
-                return (
-                  <tr key={row.animal_id} className="border-t border-gray-100 hover:bg-teal-50/30">
-                    <td className="px-4 py-3 font-semibold text-gray-900">
-                      <button
-                        type="button"
-                        onClick={() => openChat(row)}
-                        className="text-left hover:text-teal-800 inline-flex items-center gap-3 min-w-0"
-                      >
-                        <AnimalAvatar name={row.animal_name} photoUrl={row.photo_url} size="sm" />
-                        <span className="min-w-0">
-                          <span className="block truncate">{row.animal_name}</span>
-                          {row.contact_name ? (
-                            <span className="block text-xs font-normal text-gray-500 truncate">{row.contact_name}</span>
-                          ) : null}
-                        </span>
-                      </button>
-                    </td>
-                    <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{row.contact_phone || '—'}</td>
-                    <td className="px-4 py-3 text-gray-600">{row.messages_count ?? 0}</td>
-                    <td className="px-4 py-3">
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-teal-700 hover:underline inline-flex items-center gap-1 text-xs font-medium break-all"
-                      >
-                        {url.replace(/^https?:\/\//, '')}
-                        <ExternalLink size={12} className="shrink-0" />
-                      </a>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex gap-1 justify-end">
-                        <button
-                          type="button"
-                          onClick={() => openChat(row)}
-                          className="px-2.5 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold hover:bg-teal-700"
-                        >
-                          Chat
-                        </button>
-                        <button type="button" onClick={() => copyLink(row)} className="p-2 rounded-lg hover:bg-gray-100 text-gray-600" title="Copiar">
-                          <Copy size={16} />
-                        </button>
-                        {row.whatsapp_url && (
-                          <a
-                            href={row.whatsapp_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="p-2 rounded-lg hover:bg-emerald-50 text-emerald-600"
-                            title="WhatsApp"
-                          >
-                            <MessageCircle size={16} />
-                          </a>
-                        )}
-                        <button type="button" onClick={() => revoke(row)} className="p-2 rounded-lg hover:bg-red-50 text-red-600" title="Revocar">
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+              <button type="button" onClick={() => revoke(row)} className="p-2 rounded-lg hover:bg-red-50 text-red-600" title="Revocar">
+                <Trash2 size={15} />
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
       </div>
     </div>

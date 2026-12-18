@@ -278,6 +278,54 @@ def prepare_file_for_storage(
         return file_bytes, filename or "cert.jpg", content_type or "application/octet-stream"
 
 
+def prepare_profile_photo_for_storage(
+    file_bytes: bytes,
+    filename: str = "profile.jpg",
+    *,
+    max_side: int = 720,
+    start_quality: int = 72,
+    max_bytes: int = 280_000,
+) -> tuple[bytes, str, str]:
+    """
+    Foto de perfil liviana: resize + JPEG reducido (ahorra Storage).
+    Devuelve (bytes, filename.jpg, image/jpeg).
+    """
+    try:
+        from PIL import Image
+    except ImportError:
+        return file_bytes, filename or "profile.jpg", "image/jpeg"
+
+    _register_heif_opener()
+    try:
+        img = Image.open(io.BytesIO(file_bytes))
+        img.load()
+    except Exception:
+        return file_bytes, filename or "profile.jpg", "image/jpeg"
+
+    if img.mode not in ("RGB", "L"):
+        img = img.convert("RGB")
+    elif img.mode == "L":
+        img = img.convert("RGB")
+
+    w, h = img.size
+    if max(w, h) > max_side:
+        ratio = max_side / max(w, h)
+        img = img.resize((int(w * ratio), int(h * ratio)), Image.Resampling.LANCZOS)
+
+    quality = start_quality
+    data = b""
+    while quality >= 45:
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=quality, optimize=True)
+        data = out.getvalue()
+        if len(data) <= max_bytes:
+            break
+        quality -= 8
+
+    base = (filename or "profile").rsplit(".", 1)[0] or "profile"
+    return data, f"{base}.jpg", "image/jpeg"
+
+
 def _catalog_hint(catalog_names: Optional[list[str]], limit: Optional[int] = None) -> str:
     if not catalog_names:
         return ""

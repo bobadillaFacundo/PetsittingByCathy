@@ -149,13 +149,19 @@ async def upload_animal_photo(
         raise HTTPException(status_code=400, detail="Solo se permiten imágenes")
 
     from src.services.storage_service import delete_by_url, upload_bytes
+    from src.services.vision_service import prepare_profile_photo_for_storage
+
+    storage_bytes, storage_name, storage_type = prepare_profile_photo_for_storage(
+        content,
+        filename=file.filename or "profile.jpg",
+    )
 
     old_url = db_animal.photo_url
     new_url = upload_bytes(
-        content,
+        storage_bytes,
         folder=f"{PROFILE_PHOTO_FOLDER}/{animal_id}",
-        original_filename=file.filename or "profile.jpg",
-        content_type=file.content_type or "image/jpeg",
+        original_filename=storage_name,
+        content_type=storage_type,
     )
     db_animal.photo_url = new_url
     db.commit()

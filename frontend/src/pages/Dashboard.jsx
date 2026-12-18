@@ -349,6 +349,8 @@ export default function Dashboard() {
 
 function AnimalCard({ animal, onSelect, type }) {
   const isObs = type === "obs";
+  const photo = animal.photo_url ? mediaUrl(animal.photo_url) : null;
+  const emoji = SPECIES_INFO[animal.species_id]?.emoji || "🐾";
   return (
     <button
       type="button"
@@ -357,8 +359,18 @@ function AnimalCard({ animal, onSelect, type }) {
         isObs ? "bg-yellow-100 border-yellow-300 hover:bg-yellow-50" : ""
       }`}
     >
-      <h3 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-        <span>{SPECIES_INFO[animal.species_id]?.emoji || "🐾"}</span>
+      <h3 className="text-xl font-bold text-gray-900 flex items-center gap-3">
+        {photo ? (
+          <img
+            src={photo}
+            alt=""
+            className="w-12 h-12 rounded-xl object-cover border border-white/80 shadow-sm shrink-0 bg-white"
+          />
+        ) : (
+          <span className="w-12 h-12 rounded-xl bg-indigo-50 flex items-center justify-center text-2xl shrink-0">
+            {emoji}
+          </span>
+        )}
         {animal.name}
       </h3>
       <AnimalProfileFacts animal={animal} compact />

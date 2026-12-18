@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router';
-import { PawPrint, AlertCircle } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router';
+import { PawPrint, AlertCircle, ArrowLeft } from 'lucide-react';
 import { apiUrl, mediaUrl } from '../lib/api';
+import { isAuthenticated } from '../lib/auth';
 
 function formatWhen(iso) {
   if (!iso) return '';
@@ -19,9 +20,27 @@ function formatWhen(iso) {
 
 export default function EstanciaPublica() {
   const { token } = useParams();
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+
+  const goBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+      return;
+    }
+    const role = localStorage.getItem('role');
+    if (isAuthenticated() && role === 'admin') {
+      navigate('/admin', { replace: true });
+      return;
+    }
+    if (isAuthenticated()) {
+      navigate('/', { replace: true });
+      return;
+    }
+    navigate('/', { replace: true });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -54,11 +73,20 @@ export default function EstanciaPublica() {
 
   return (
     <div className="min-h-screen min-h-dvh bg-gradient-to-b from-teal-50 to-white text-gray-900">
-      <header className="px-4 py-5 flex items-center gap-3 border-b border-teal-100 bg-white/80 backdrop-blur">
-        <img src="/logo.png" alt="Logo" className="w-10 h-10 rounded-xl object-contain" />
-        <div>
+      <header className="px-4 py-4 flex items-center gap-3 border-b border-teal-100 bg-white/80 backdrop-blur sticky top-0 z-10 pt-[max(0.75rem,var(--safe-top))]">
+        <button
+          type="button"
+          onClick={goBack}
+          className="p-2.5 rounded-xl hover:bg-teal-50 text-teal-800 shrink-0 border border-teal-100 bg-white"
+          title="Volver"
+          aria-label="Volver"
+        >
+          <ArrowLeft size={20} />
+        </button>
+        <img src="/logo.png" alt="Logo" className="w-10 h-10 rounded-xl object-contain shrink-0" />
+        <div className="min-w-0 flex-1">
           <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Petsitting by Cathy</p>
-          <h1 className="text-lg font-black text-gray-800">Seguimiento de estadía</h1>
+          <h1 className="text-lg font-black text-gray-800 truncate">Seguimiento de estadía</h1>
         </div>
       </header>
 

@@ -365,18 +365,34 @@ async def create_owner_message(
         media_type = _guess_media_type(upload.content_type, upload.filename)
         if media_type not in ("image", "video"):
             raise HTTPException(status_code=400, detail="Solo se permiten fotos o videos")
-        max_bytes = 40 * 1024 * 1024 if media_type == "video" else 8 * 1024 * 1024
+        max_bytes = 25 * 1024 * 1024 if media_type == "video" else 8 * 1024 * 1024
         if len(content) > max_bytes:
-            limit_label = "40 MB" if media_type == "video" else "8 MB"
+            limit_label = "25 MB" if media_type == "video" else "8 MB"
             raise HTTPException(status_code=400, detail=f"El archivo no puede superar {limit_label}")
         from src.services.storage_service import upload_bytes
 
+        storage_bytes = content
+        storage_name = upload.filename
+        storage_type = upload.content_type or (
+            "video/mp4" if media_type == "video" else "image/jpeg"
+        )
+        if media_type == "image":
+            from src.services.vision_service import prepare_profile_photo_for_storage
+
+            # Misma compresión liviana que foto de perfil (menos Storage)
+            storage_bytes, storage_name, storage_type = prepare_profile_photo_for_storage(
+                content,
+                filename=upload.filename or "chat.jpg",
+                max_side=960,
+                start_quality=70,
+                max_bytes=320_000,
+            )
+
         image_url = upload_bytes(
-            content,
+            storage_bytes,
             folder=f"{OWNER_CHAT_FOLDER}/{animal_id}",
-            original_filename=upload.filename,
-            content_type=upload.content_type
-            or ("video/mp4" if media_type == "video" else "image/jpeg"),
+            original_filename=storage_name,
+            content_type=storage_type,
         )
 
     if not text and not image_url:
