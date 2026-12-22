@@ -1250,7 +1250,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     <div>
                       <p className="block text-sm font-bold text-amber-900 mb-1">Formulario de ingreso</p>
                       <p className="text-xs text-amber-800 mb-2">
-                        Importar datos completa lo que viene en el CSV de Google Forms. Lo que falte lo termina de cargar el admin acá. Después los chicos lo ven en el tablero y en la ficha.
+                        Importar datos completa lo que viene en el CSV de Google Forms. Lo que falte lo termina de cargar el admin acá. El mail y el teléfono se ven solo en esta ficha de admin.
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {CARE_OPTIONS.map((t) => (

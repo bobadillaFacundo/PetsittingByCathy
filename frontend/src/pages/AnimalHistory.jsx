@@ -210,7 +210,7 @@ export default function AnimalHistory({ animalId = null, days = null, limit = 40
           </div>
         )}
       </div>
-      <AnimalProfileFacts animal={data.animal} />
+      <AnimalProfileFacts animal={data.animal} showContact={isAdmin} />
       </div>
 
       {data.weight_history && data.weight_history.length > 0 && (

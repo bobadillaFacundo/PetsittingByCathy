@@ -40,7 +40,7 @@ function yesNo(value, yesLabel, noLabel = null) {
   return null;
 }
 
-function hasIntakeData(animal) {
+function hasIntakeData(animal, showContact = false) {
   if (!animal) return false;
   if (careLabels(animal).length) return true;
   if (dogSociabilityLabel(animal.dog_sociability)) return true;
@@ -49,8 +49,8 @@ function hasIntakeData(animal) {
   const textKeys = [
     'fears', 'destroys_what', 'food_brand', 'food_amount', 'food_times_per_day',
     'special_diet_details', 'intake_vaccines', 'intake_medication', 'allergies',
-    'health_issues', 'contact_name', 'contact_phone', 'contact_email', 'contact_notes',
-    'care_notes',
+    'health_issues', 'care_notes',
+    ...(showContact ? ['contact_name', 'contact_phone', 'contact_email', 'contact_notes'] : []),
   ];
   if (textKeys.some((k) => animal[k] && String(animal[k]).trim())) return true;
   return Boolean(
@@ -61,7 +61,7 @@ function hasIntakeData(animal) {
   );
 }
 
-export default function AnimalProfileFacts({ animal, compact = false }) {
+export default function AnimalProfileFacts({ animal, compact = false, showContact = false }) {
   if (!animal) return null;
 
   const sex = sexLabel(animal.sex);
@@ -75,7 +75,7 @@ export default function AnimalProfileFacts({ animal, compact = false }) {
   const housing = housingLabel(animal.housing_type);
   const familiar = familiarAnimalsLabel(animal.familiar_with_animals);
   const castrado = animal.is_castrated ? 'Castrado' : 'No castrado';
-  const intakeReady = hasIntakeData(animal);
+  const intakeReady = hasIntakeData(animal, showContact);
   const bites = [
     animal.has_bitten_people && 'personas',
     animal.has_bitten_dogs && 'perros',
@@ -88,11 +88,9 @@ export default function AnimalProfileFacts({ animal, compact = false }) {
     animal.food_amount,
     animal.food_times_per_day ? `${animal.food_times_per_day} veces/día` : null,
   ].filter(Boolean);
-  const contactParts = [
-    animal.contact_name,
-    animal.contact_phone,
-    animal.contact_email,
-  ].filter(Boolean);
+  const contactParts = showContact
+    ? [animal.contact_name, animal.contact_phone, animal.contact_email].filter(Boolean)
+    : [];
 
   if (compact) {
     const chips = [
@@ -190,7 +188,9 @@ export default function AnimalProfileFacts({ animal, compact = false }) {
               <Fact label="Miedos" value={animal.fears} />
               <Fact label="Rompe" value={animal.destroys_things ? (animal.destroys_what || 'Sí') : null} />
               <Fact label="Dieta especial" value={animal.special_diet_details} />
-              <Fact label="Contacto" value={contactParts.join(' · ') || null} />
+              {showContact && (
+                <Fact label="Contacto" value={contactParts.join(' · ') || null} />
+              )}
             </div>
             {(cares.length > 0 || biteText) && (
               <div className="flex flex-wrap gap-1.5">
@@ -200,7 +200,7 @@ export default function AnimalProfileFacts({ animal, compact = false }) {
                 ))}
               </div>
             )}
-            {animal.contact_notes?.trim() && (
+            {showContact && animal.contact_notes?.trim() && (
               <Fact label="Notas de contacto" value={animal.contact_notes.trim()} />
             )}
             {animal.care_notes?.trim() && (
