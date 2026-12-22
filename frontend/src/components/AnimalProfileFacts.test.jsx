@@ -25,11 +25,27 @@ describe('AnimalProfileFacts personal contact', () => {
     expect(screen.getByText('Excellent')).toBeInTheDocument();
   });
 
-  it('shows phone and email when admin view asks for contact', () => {
+  it('shows phone and email only when the admin ficha asks for contact', () => {
     render(<AnimalProfileFacts animal={animal} showContact />);
     expect(screen.getByText(/1158357797/)).toBeInTheDocument();
     expect(screen.getByText(/sebas@example.com/)).toBeInTheDocument();
     expect(screen.getByText(/Sebas/)).toBeInTheDocument();
     expect(screen.getByText(/Llamar después de las 18/)).toBeInTheDocument();
+  });
+
+  it('hides contact on a cat profile even if the data is present', () => {
+    render(
+      <AnimalProfileFacts
+        animal={{
+          ...animal,
+          name: 'Agatha',
+          species_id: 2,
+          species_name: 'Gatos',
+        }}
+      />,
+    );
+    expect(screen.queryByText(/Contacto/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/1158357797/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sebas@example.com/)).not.toBeInTheDocument();
   });
 });
