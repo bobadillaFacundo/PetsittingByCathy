@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { 
   Users, Activity, BookOpen, LogOut, Settings, 
-  Menu, Home, Database, HeartPulse, FileText, PawPrint, Palette, ClipboardList, Cpu, Wallet, Link2
+  Menu, Home, Database, HeartPulse, FileText, PawPrint, Palette, ClipboardList, Cpu, Wallet, Link2, Upload
 } from 'lucide-react';
 import MascotasCRUD from './MascotasCRUD';
 import AuditoriaPanel from './AuditoriaPanel';
@@ -16,6 +16,7 @@ import GeneracionReportePanel from './GeneracionReportePanel';
 import ConsumoIAPanel from './ConsumoIAPanel';
 import GastosPanel from './GastosPanel';
 import LinksDuenosPanel from './LinksDuenosPanel';
+import ImportarDatosPanel from './ImportarDatosPanel';
 import { clearSession, isAuthenticated } from '../../lib/auth';
 
 export default function AdminDashboard() {
@@ -50,6 +51,7 @@ export default function AdminDashboard() {
     { id: 'consumo-ia', label: 'Consumo IA', shortLabel: 'IA', icon: Cpu },
     { id: 'gastos', label: 'Gastos', icon: Wallet },
     { id: 'links-duenos', label: 'Links dueños', shortLabel: 'Links', icon: Link2 },
+    { id: 'importar', label: 'Importar datos', shortLabel: 'Importar', icon: Upload },
     { id: 'catalogos', label: 'Gestión de Catálogos', icon: Settings },
     { id: 'exportar', label: 'Exportar Historias', icon: FileText },
     ...(isSuperAdmin ? [
@@ -163,6 +165,10 @@ export default function AdminDashboard() {
 
             {activeTab === 'links-duenos' && (
               <LinksDuenosPanel />
+            )}
+
+            {activeTab === 'importar' && (
+              <ImportarDatosPanel />
             )}
 
             {activeTab === 'analisis' && (
