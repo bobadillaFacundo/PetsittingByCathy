@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Activity, Play, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { authFetch } from '../../lib/api';
+import AnimalCategorySearch from '../../components/AnimalCategorySearch';
+import { animalMatchesQuery } from '../../lib/animalSearch';
 
 const SPECIES_INFO = {
   1: { name: "Perros", emoji: "🐶" },
@@ -16,6 +18,7 @@ export default function AnalisisPanel() {
   const [loadingAnimals, setLoadingAnimals] = useState(true);
   const [analyses, setAnalyses] = useState({}); // { animal_id: { loading: boolean, data: string, error: string } }
   const [selectedSpeciesId, setSelectedSpeciesId] = useState(null);
+  const [animalQuery, setAnimalQuery] = useState('');
   
   useEffect(() => {
     fetchAnimals();
@@ -61,6 +64,11 @@ export default function AnalisisPanel() {
   };
 
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
+
+  const speciesAnimals = selectedSpeciesId
+    ? animals.filter((a) => a.species_id === selectedSpeciesId)
+    : [];
+  const visibleAnimals = speciesAnimals.filter((a) => animalMatchesQuery(a, animalQuery));
 
   const generateAll = async (animalList = animals) => {
     setIsGeneratingAll(true);
@@ -121,7 +129,10 @@ export default function AnalisisPanel() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setSelectedSpeciesId(numId)}
+                  onClick={() => {
+                    setSelectedSpeciesId(numId);
+                    setAnimalQuery('');
+                  }}
                   className="pet-species-tile"
                 >
                   <span className="text-4xl">{info.emoji}</span>
@@ -137,7 +148,10 @@ export default function AnalisisPanel() {
           <div className="flex items-center gap-4 mb-6 bg-gray-50/50 p-4 rounded-xl border border-gray-100">
              <button 
                type="button"
-               onClick={() => setSelectedSpeciesId(null)}
+               onClick={() => {
+                 setSelectedSpeciesId(null);
+                 setAnimalQuery('');
+               }}
                className="pet-icon-btn pet-icon-btn--ghost p-2 rounded-full"
                title="Volver"
              >
@@ -151,8 +165,17 @@ export default function AnalisisPanel() {
              </h4>
           </div>
 
+          <div className="mb-4 rounded-xl border border-gray-100 overflow-hidden">
+            <AnimalCategorySearch
+              value={animalQuery}
+              onChange={setAnimalQuery}
+              resultCount={visibleAnimals.length}
+              totalCount={speciesAnimals.length}
+            />
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {animals.filter(a => a.species_id === selectedSpeciesId).map((animal) => {
+            {visibleAnimals.map((animal) => {
               const state = analyses[animal.id] || { loading: false, data: null, error: null };
               
               return (
@@ -204,9 +227,11 @@ export default function AnalisisPanel() {
                 </div>
               );
             })}
-            {animals.filter(a => a.species_id === selectedSpeciesId).length === 0 && (
+            {visibleAnimals.length === 0 && (
               <div className="col-span-full text-center py-12 text-gray-500 bg-gray-50 rounded-xl border border-dashed border-gray-200">
-                No hay pacientes registrados para esta especie.
+                {animalQuery.trim()
+                  ? 'No hay pacientes que coincidan con la búsqueda.'
+                  : 'No hay pacientes registrados para esta especie.'}
               </div>
             )}
           </div>

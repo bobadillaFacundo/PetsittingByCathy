@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import AnimalHistory from "./AnimalHistory";
 import AnimalProfileFacts from "../components/AnimalProfileFacts";
+import AnimalCategorySearch from "../components/AnimalCategorySearch";
 import ProfilePhoto from "../components/ProfilePhoto";
 import { SPECIES_INFO } from "../lib/animalProfile";
+import { animalMatchesQuery } from "../lib/animalSearch";
 import { authFetch } from '../lib/api';
 
 export default function Dashboard() {
@@ -12,6 +14,7 @@ export default function Dashboard() {
   const [loadingWeather, setLoadingWeather] = useState(false);
   const [selectedAnimal, setSelectedAnimal] = useState(null);
   const [selectedSpeciesId, setSelectedSpeciesId] = useState(null);
+  const [animalQuery, setAnimalQuery] = useState("");
 
   const fetchData = () => {
     authFetch(`/dashboard?t=${Date.now()}`, {
@@ -69,11 +72,19 @@ export default function Dashboard() {
     }
   };
 
+  const obsAnimals = selectedSpeciesId && data
+    ? data.observation_animals.filter(a => a.species_id === selectedSpeciesId)
+    : [];
+  const normalAnimals = selectedSpeciesId && data
+    ? data.normal_animals.filter(a => a.species_id === selectedSpeciesId)
+    : [];
+  const visibleObsAnimals = obsAnimals.filter((a) => animalMatchesQuery(a, animalQuery));
+  const visibleNormalAnimals = normalAnimals.filter((a) => animalMatchesQuery(a, animalQuery));
+  const speciesTotal = obsAnimals.length + normalAnimals.length;
+  const visibleTotal = visibleObsAnimals.length + visibleNormalAnimals.length;
+
   if (loading) return <div className="p-8 text-center text-gray-500 animate-pulse font-medium">Cargando tablero...</div>;
   if (!data) return <div className="p-8 text-center text-red-500 font-medium">Error al cargar datos del tablero.</div>;
-
-  const obsAnimals = selectedSpeciesId ? data.observation_animals.filter(a => a.species_id === selectedSpeciesId) : [];
-  const normalAnimals = selectedSpeciesId ? data.normal_animals.filter(a => a.species_id === selectedSpeciesId) : [];
 
   const red_alerts = (data.critical_alerts || []).filter(a => a.severity === 'red');
   const yellow_alerts = (data.critical_alerts || []).filter(a => a.severity === 'yellow');
@@ -270,7 +281,10 @@ export default function Dashboard() {
                  <button
                    key={id}
                    type="button"
-                   onClick={() => setSelectedSpeciesId(numId)}
+                   onClick={() => {
+                     setSelectedSpeciesId(numId);
+                     setAnimalQuery("");
+                   }}
                    className="pet-species-tile"
                  >
                    <span className="text-5xl">{info.emoji}</span>
@@ -290,6 +304,7 @@ export default function Dashboard() {
               onClick={() => {
                 setSelectedSpeciesId(null);
                 setSelectedAnimal(null);
+                setAnimalQuery("");
               }}
               className="pet-btn pet-btn--ghost p-2.5 rounded-full"
               title="Volver a especies"
@@ -304,16 +319,32 @@ export default function Dashboard() {
             </h1>
           </div>
 
+          <div className="mb-6 rounded-2xl border border-gray-100 overflow-hidden">
+            <AnimalCategorySearch
+              value={animalQuery}
+              onChange={setAnimalQuery}
+              resultCount={visibleTotal}
+              totalCount={speciesTotal}
+              placeholder="Buscar por nombre…"
+            />
+          </div>
+
+          {animalQuery.trim() && visibleTotal === 0 ? (
+            <p className="text-gray-500 italic bg-gray-50 p-4 rounded-xl border border-dashed border-gray-200">
+              No hay animales que coincidan con la búsqueda.
+            </p>
+          ) : (
+            <>
           {/* SECCIÓN EN OBSERVACIÓN */}
           <div className="mb-8">
             <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
               👀 En Observación
             </h2>
             <div className="pet-animal-grid">
-              {obsAnimals.map(animal => (
+              {visibleObsAnimals.map(animal => (
                 <AnimalCard key={animal.id} animal={animal} onSelect={setSelectedAnimal} type="obs" />
               ))}
-              {obsAnimals.length === 0 && <p className="text-gray-500 italic bg-gray-50 p-4 rounded-xl border border-dashed border-gray-200 col-span-full">No hay animales en observación.</p>}
+              {visibleObsAnimals.length === 0 && <p className="text-gray-500 italic bg-gray-50 p-4 rounded-xl border border-dashed border-gray-200 col-span-full">No hay animales en observación.</p>}
             </div>
           </div>
 
@@ -323,12 +354,14 @@ export default function Dashboard() {
               🐾 Animales Activos
             </h2>
             <div className="pet-animal-grid">
-              {normalAnimals.map(animal => (
+              {visibleNormalAnimals.map(animal => (
                 <AnimalCard key={animal.id} animal={animal} onSelect={setSelectedAnimal} type="normal" />
               ))}
-              {normalAnimals.length === 0 && <p className="text-gray-500 italic bg-gray-50 p-4 rounded-xl border border-dashed border-gray-200 col-span-full">No hay animales activos de esta especie.</p>}
+              {visibleNormalAnimals.length === 0 && <p className="text-gray-500 italic bg-gray-50 p-4 rounded-xl border border-dashed border-gray-200 col-span-full">No hay animales activos de esta especie.</p>}
             </div>
           </div>
+            </>
+          )}
         </div>
       )}
 

@@ -39,7 +39,7 @@ class ApplyItem(BaseModel):
 
 
 class ApplyBody(BaseModel):
-    overwrite: bool = False
+    overwrite: bool = True
     items: List[ApplyItem]
 
 
@@ -168,7 +168,7 @@ async def preview_intake_import(
                 ],
                 "fields": fields,
                 "create": status == "unmatched",
-                "changes": preview_changes(current, fields, overwrite=status == "unmatched"),
+                "changes": preview_changes(current, fields, overwrite=True),
             }
         )
 

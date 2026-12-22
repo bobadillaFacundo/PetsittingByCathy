@@ -390,6 +390,30 @@ class TestIntakeImportApi:
         assert "Residencia" in data["results"][0]["missing"]
         assert "Peso" in data["results"][0]["missing"]
 
+    def test_reimport_overwrites_changed_vaccines(self, client, db, seed, auth_headers):
+        animal = self._guarderia_animal(db, seed, "Rambo")
+        animal.care_profile.intake_vaccines = "Séxtuple · Antirrábica"
+        db.commit()
+        newer = DOG_CSV.replace(",Todas,", ",ninguna,")
+        preview = client.post(
+            "/intake-import/preview",
+            files={"files": ("PERROS.csv", io.BytesIO(newer.encode("utf-8")), "text/csv")},
+            headers=auth_headers,
+        ).json()
+        row = preview["rows"][0]
+        assert row["fields"]["intake_vaccines"] == "ninguna"
+        res = client.post(
+            "/intake-import/apply",
+            json={
+                "overwrite": True,
+                "items": [{"row_key": row["row_key"], "animal_id": animal.id, "fields": row["fields"]}],
+            },
+            headers=auth_headers,
+        )
+        assert res.status_code == 200, res.text
+        saved = client.get(f"/animals/{animal.id}", headers=auth_headers).json()
+        assert saved["intake_vaccines"] == "ninguna"
+
     def test_user_cannot_import(self, client, user_headers):
         res = client.post(
             "/intake-import/preview",

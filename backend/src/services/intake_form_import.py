@@ -431,6 +431,15 @@ def _parse_optional_text(raw: str) -> Optional[str]:
     return text
 
 
+def _answered_text(raw: str) -> Optional[str]:
+    """Si el formulario contestó, devuelve el texto nuevo (incluye 'No'/'ninguna')."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    parsed = _parse_optional_text(text)
+    return parsed if parsed is not None else text
+
+
 def _parse_diet(raw: str) -> tuple[bool, Optional[str]]:
     if not raw or _is_negative(raw):
         return False, None
@@ -603,15 +612,16 @@ def map_form_row(row: dict[str, str], form_kind: str) -> dict[str, Any]:
         notes.append(f"Aversivo a los gatos: {aversive_cats_raw}")
 
     bite_raw = _cell(row, "mordio alguna vez", "ataco alguna vez")
-    fields.update(_parse_bites(bite_raw, form_kind if species_kind != "cat" else "cat"))
+    if bite_raw:
+        fields.update(_parse_bites(bite_raw, form_kind if species_kind != "cat" else "cat"))
 
     lives_raw = _cell(row, "convive con perros", "convive con perros o gatos")
-    lives, count = _parse_lives_with_dogs(lives_raw)
-    fields["lives_with_dogs"] = lives
-    if count is not None:
+    if lives_raw:
+        lives, count = _parse_lives_with_dogs(lives_raw)
+        fields["lives_with_dogs"] = lives
         fields["lives_with_dogs_count"] = count
-    if lives_raw and not lives and not _is_negative(lives_raw):
-        notes.append(f"Convivencia: {lives_raw}")
+        if not lives and not _is_negative(lives_raw):
+            notes.append(f"Convivencia: {lives_raw}")
 
     plays_raw = _cell(row, "juega con otros perros", "juega con otros gatos")
     if species_kind == "dog" and plays_raw:
@@ -626,8 +636,10 @@ def map_form_row(row: dict[str, str], form_kind: str) -> dict[str, Any]:
     familiar = _parse_familiar(familiar_raw)
     if familiar:
         fields["familiar_with_animals"] = familiar
-    elif familiar_raw and not _is_negative(familiar_raw):
-        notes.append(f"Familiarizado: {familiar_raw}")
+    elif familiar_raw:
+        fields["familiar_with_animals"] = ""
+        if not _is_negative(familiar_raw):
+            notes.append(f"Familiarizado: {familiar_raw}")
 
     escape_raw = _cell(row, "tendencia a escaparse")
     if escape_raw:
@@ -636,15 +648,15 @@ def map_form_row(row: dict[str, str], form_kind: str) -> dict[str, Any]:
             notes.append(f"Escape: {escape_raw}")
 
     fears_raw = _cell(row, "tiene algun miedo")
-    fears = _parse_optional_text(fears_raw)
-    if fears:
+    fears = _answered_text(fears_raw)
+    if fears is not None:
         fields["fears"] = fears
 
     destroy_raw = _cell(row, "suele romper cosas")
-    destroys, what = _parse_destroy(destroy_raw)
-    fields["destroys_things"] = destroys
-    if what:
-        fields["destroys_what"] = what
+    if destroy_raw:
+        destroys, what = _parse_destroy(destroy_raw)
+        fields["destroys_things"] = destroys
+        fields["destroys_what"] = what or ""
 
     water_raw = _cell(row, "le gusta el agua")
     if water_raw:
@@ -664,10 +676,10 @@ def map_form_row(row: dict[str, str], form_kind: str) -> dict[str, Any]:
         fields["food_times_per_day"] = times
 
     diet_raw = _cell(row, "alguna dieta especial")
-    has_diet, diet_details = _parse_diet(diet_raw)
-    fields["has_special_diet"] = has_diet
-    if diet_details:
-        fields["special_diet_details"] = diet_details
+    if diet_raw:
+        has_diet, diet_details = _parse_diet(diet_raw)
+        fields["has_special_diet"] = has_diet
+        fields["special_diet_details"] = diet_details or ""
 
     vaccines = _cell(row, "que vacunas tiene")
     vif = _cell(row, "test vif")
@@ -689,16 +701,18 @@ def map_form_row(row: dict[str, str], form_kind: str) -> dict[str, Any]:
             notes.append(f"Desparasitación externa: {deworm_ext}")
 
     med_raw = _cell(row, "toma algun remedio")
-    needs_med, med = _parse_medication(med_raw)
-    fields["needs_medication"] = needs_med
-    if med:
-        fields["intake_medication"] = med
+    if med_raw:
+        needs_med, med = _parse_medication(med_raw)
+        fields["needs_medication"] = needs_med
+        fields["intake_medication"] = med or ""
 
-    allergies = _parse_optional_text(_cell(row, "es alergico a algo"))
-    if allergies:
+    allergies_raw = _cell(row, "es alergico a algo")
+    allergies = _answered_text(allergies_raw)
+    if allergies is not None:
         fields["allergies"] = allergies
-    health = _parse_optional_text(_cell(row, "tiene algun problema de salud"))
-    if health:
+    health_raw = _cell(row, "tiene algun problema de salud")
+    health = _answered_text(health_raw)
+    if health is not None:
         fields["health_issues"] = health
 
     walks = _parse_walks(_cell(row, "paseos diarios", "pasear"))
@@ -725,7 +739,11 @@ def map_form_row(row: dict[str, str], form_kind: str) -> dict[str, Any]:
         "species_kind": species_kind,
         "breed_raw": breed_raw or None,
         "submitted_at": _cell(row, "marca temporal") or None,
-        "fields": {k: v for k, v in fields.items() if not _is_blank(v) or k in BOOL_FIELDS},
+        "fields": {
+            k: v
+            for k, v in fields.items()
+            if k in BOOL_FIELDS or v is not None
+        },
     }
 
 
@@ -1001,10 +1019,15 @@ def sanitize_import_fields(fields: dict[str, Any]) -> dict[str, Any]:
             continue
         if key in BOOL_FIELDS:
             clean[key] = bool(value)
-        elif key in {"breed_id", "species_id", "lives_with_dogs_count"}:
+        elif key in {"breed_id", "species_id"}:
             if value in (None, ""):
                 continue
             clean[key] = int(value)
+        elif key == "lives_with_dogs_count":
+            if value in (None, ""):
+                clean[key] = None
+            else:
+                clean[key] = int(value)
         elif key == "age_years":
             if value in (None, ""):
                 continue

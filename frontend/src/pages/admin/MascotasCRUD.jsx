@@ -8,6 +8,8 @@ import MedicacionTab from './MedicacionTab';
 import ObservacionesTab from './ObservacionesTab';
 import WeightHistoryList from '../../components/WeightHistoryList';
 import ProfilePhoto from '../../components/ProfilePhoto';
+import AnimalCategorySearch from '../../components/AnimalCategorySearch';
+import { animalMatchesQuery } from '../../lib/animalSearch';
 import { redirectToLogin } from '../../lib/auth';
 import { authFetch } from '../../lib/api';
 import {
@@ -79,6 +81,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
   const [editingId, setEditingId] = useState(null);
   const [modalTab, setModalTab] = useState('basic');
   const [selectedSpeciesId, setSelectedSpeciesId] = useState(null);
+  const [animalQuery, setAnimalQuery] = useState('');
   const [weightHistory, setWeightHistory] = useState([]);
   
   const [formData, setFormData] = useState(() => emptyForm(daycareOnly));
@@ -585,11 +588,25 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
     return m.is_simil_breed ? `SÍMIL ${name}` : name;
   };
 
-  if (isLoading) return <div className="text-center p-8 text-gray-500">Cargando mascotas...</div>;
-
   const speciesPeers = selectedSpeciesId
     ? mascotas.filter((m) => m.species_id === selectedSpeciesId)
     : [];
+
+  const visibleMascotas = selectedSpeciesId
+    ? speciesPeers.filter((m) => animalMatchesQuery(m, animalQuery, [getBreedLabel(m)]))
+    : [];
+
+  const closeSpecies = () => {
+    setSelectedSpeciesId(null);
+    setAnimalQuery('');
+  };
+
+  const openSpecies = (id) => {
+    setSelectedSpeciesId(id);
+    setAnimalQuery('');
+  };
+
+  if (isLoading) return <div className="text-center p-8 text-gray-500">Cargando mascotas...</div>;
 
   const sameNamePets = editingId && formData.name
     ? mascotas.filter(
@@ -627,7 +644,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => setSelectedSpeciesId(s.id)}
+                  onClick={() => openSpecies(s.id)}
                   className="pet-species-tile"
                 >
                   <span className="text-5xl">{emoji}</span>
@@ -643,7 +660,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
           <div className="p-4 border-b border-gray-100 bg-gray-50/30 flex items-center gap-4">
             <button 
               type="button"
-              onClick={() => setSelectedSpeciesId(null)}
+              onClick={closeSpecies}
               className="pet-icon-btn pet-icon-btn--ghost p-2 rounded-full"
               title="Volver"
             >
@@ -657,9 +674,16 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
             </h2>
           </div>
 
+          <AnimalCategorySearch
+            value={animalQuery}
+            onChange={setAnimalQuery}
+            resultCount={visibleMascotas.length}
+            totalCount={speciesPeers.length}
+          />
+
           {/* Grid de Tarjetas (Móvil) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:hidden p-4">
-            {mascotas.filter(m => m.species_id === selectedSpeciesId).map((m) => (
+            {visibleMascotas.map((m) => (
               <div
                 key={m.id}
                 role="button"
@@ -763,10 +787,14 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                 </div>
               </div>
             ))}
-            {mascotas.filter(m => m.species_id === selectedSpeciesId).length === 0 && (
+            {visibleMascotas.length === 0 && (
               <div className="col-span-full bg-gray-50 rounded-3xl p-12 text-center text-gray-500 border border-dashed border-gray-200">
                 <span className="text-4xl mb-4 block">🐾</span>
-                <p className="font-medium text-lg">No hay mascotas registradas para esta especie.</p>
+                <p className="font-medium text-lg">
+                  {animalQuery.trim()
+                    ? 'No hay mascotas que coincidan con la búsqueda.'
+                    : 'No hay mascotas registradas para esta especie.'}
+                </p>
               </div>
             )}
           </div>
@@ -788,7 +816,7 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {mascotas.filter(m => m.species_id === selectedSpeciesId).map((m) => (
+                {visibleMascotas.map((m) => (
                   <tr
                     key={m.id}
                     onClick={() => openModal(m)}
@@ -894,10 +922,12 @@ export default function MascotasCRUD({ daycareOnly = true, title, subtitle }) {
                     </td>
                   </tr>
                 ))}
-                {mascotas.filter(m => m.species_id === selectedSpeciesId).length === 0 && (
+                {visibleMascotas.length === 0 && (
                   <tr>
-                    <td colSpan="5" className="text-center py-12 text-gray-500">
-                      No hay mascotas registradas para esta especie.
+                    <td colSpan="9" className="text-center py-12 text-gray-500">
+                      {animalQuery.trim()
+                        ? 'No hay mascotas que coincidan con la búsqueda.'
+                        : 'No hay mascotas registradas para esta especie.'}
                     </td>
                   </tr>
                 )}

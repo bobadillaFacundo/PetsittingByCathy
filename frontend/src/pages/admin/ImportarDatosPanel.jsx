@@ -22,7 +22,7 @@ export default function ImportarDatosPanel() {
   const [busy, setBusy] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState('');
-  const [overwrite, setOverwrite] = useState(false);
+  const [overwrite, setOverwrite] = useState(true);
   const [selected, setSelected] = useState({});
   const [chosenAnimal, setChosenAnimal] = useState({});
   const [openKey, setOpenKey] = useState(null);
@@ -120,7 +120,8 @@ export default function ImportarDatosPanel() {
         <p className="text-gray-500 text-sm mt-1">
           Subí las descargas de Google Forms (perros y gatos). Se busca cada mascota por nombre; si hay
           varias con el mismo nombre, se distingue por teléfono, email u otros datos. Cada una queda en su
-          categoría (perros, gatos, conejos). Lo que falte lo completa después el admin.
+          categoría (perros, gatos, conejos). Si volvés a cargar el ZIP, los datos nuevos pisan a los
+          anteriores. Lo que falte lo completa después el admin.
         </p>
       </div>
 
@@ -203,7 +204,7 @@ export default function ImportarDatosPanel() {
                 onChange={(e) => setOverwrite(e.target.checked)}
                 className="w-4 h-4 rounded border-gray-300 text-indigo-600"
               />
-              Sobrescribir campos que ya tienen dato
+              Si hay datos distintos, reemplazar los anteriores
             </label>
           </div>
 
