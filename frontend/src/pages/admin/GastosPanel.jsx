@@ -93,6 +93,21 @@ function money(n) {
   return v.toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
 }
 
+function apiErrorMessage(detail, fallback) {
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item.msg === 'string') return item.msg;
+        return '';
+      })
+      .filter(Boolean);
+    if (parts.length) return parts.join('. ');
+  }
+  return fallback;
+}
+
 function emptyForm() {
   const today = new Date();
   const iso = today.toISOString().slice(0, 10);
@@ -233,7 +248,7 @@ export default function GastosPanel() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || 'No se pudo guardar');
+        throw new Error(apiErrorMessage(err.detail, 'No se pudo guardar'));
       }
       setModalOpen(false);
       await load();
@@ -252,7 +267,7 @@ export default function GastosPanel() {
       const res = await authFetch(`/expenses/${row.id}`, { method: 'DELETE' });
       if (!res.ok && res.status !== 204) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || 'No se pudo eliminar');
+        throw new Error(apiErrorMessage(err.detail, 'No se pudo eliminar'));
       }
       await load();
     } catch (err) {

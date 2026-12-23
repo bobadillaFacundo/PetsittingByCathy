@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date as DateOnly, datetime
 from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
@@ -21,7 +21,7 @@ EXPENSE_CATEGORIES = (
 
 
 class ExpenseCreate(BaseModel):
-    date: date
+    date: DateOnly
     category: str
     amount: float = Field(gt=0)
     notes: Optional[str] = None
@@ -29,7 +29,8 @@ class ExpenseCreate(BaseModel):
 
 
 class ExpenseUpdate(BaseModel):
-    date: Optional[date] = None
+    # DateOnly evita que el campo `date` tape el tipo datetime.date.
+    date: Optional[DateOnly] = None
     category: Optional[str] = None
     amount: Optional[float] = Field(default=None, gt=0)
     notes: Optional[str] = None
@@ -38,7 +39,7 @@ class ExpenseUpdate(BaseModel):
 
 class ExpenseResponse(BaseModel):
     id: int
-    date: date
+    date: DateOnly
     category: str
     amount: float
     notes: Optional[str] = None
